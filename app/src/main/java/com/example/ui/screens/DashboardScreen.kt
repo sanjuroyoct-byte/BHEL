@@ -1,0 +1,955 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.data.model.StudyBlockEntity
+import com.example.data.model.StudyBlockType
+import com.example.data.model.SyllabusTopicEntity
+import com.example.ui.ActiveFocusTimer
+import com.example.ui.BhelPrepViewModel
+import com.example.ui.BhelUiState
+import com.example.ui.components.BhelCard
+import com.example.ui.components.CircularProgressRing
+import com.example.ui.components.LinearMeterBar
+import com.example.ui.components.MetricPillBadge
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatMiniCard
+import com.example.ui.theme.BhelTheme
+import com.example.ui.theme.MonoFontFamily
+import java.util.Locale
+
+@Composable
+fun DashboardScreen(
+    uiState: BhelUiState,
+    focusTimer: ActiveFocusTimer?,
+    onContinueLearning: (String) -> Unit,
+    onToggleBlock: (StudyBlockEntity) -> Unit,
+    onStartBlockTimer: (StudyBlockEntity) -> Unit,
+    onToggleTimerPause: () -> Unit,
+    onCompleteTimerBlock: () -> Unit,
+    onStopTimer: () -> Unit,
+    onAddStudyBlock: (String, String, String, Int, StudyBlockType) -> Unit,
+    onResetTodayPlan: () -> Unit,
+    onOpenLearnTab: () -> Unit,
+    onOpenTopicDetail: (String) -> Unit,
+    onOpenPracticeWeak: (String) -> Unit,
+    onOpenMockTestTab: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showAddBlockDialog by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // 1. Exam Countdown & Continue Learning Hero Banner
+            item(key = "hero_countdown") {
+                ExamCountdownHeroCard(
+                    uiState = uiState,
+                    onContinueLearning = {
+                        uiState.continueTopic?.let { onContinueLearning(it.id) } ?: onOpenLearnTab()
+                    }
+                )
+            }
+
+            // Active Focus Timer Banner (when studying a block)
+            if (focusTimer != null) {
+                item(key = "focus_timer") {
+                    ActiveFocusTimerCard(
+                        timer = focusTimer,
+                        onTogglePause = onToggleTimerPause,
+                        onComplete = onCompleteTimerBlock,
+                        onStop = onStopTimer
+                    )
+                }
+            }
+
+            // 2. Daily Completion % & Key Metrics Grid (Technical Syllabus Progress + Today's Test Score)
+            item(key = "daily_progress_overview") {
+                DailyCompletionSummaryCard(
+                    uiState = uiState,
+                    onOpenMockTest = onOpenMockTestTab
+                )
+            }
+
+            item(key = "kpi_row") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val techTopicsCount = uiState.syllabusTopics.count { it.isTechnical }
+                    val completedTechCount = uiState.syllabusTopics.count { it.isTechnical && it.progressPercent >= 100 }
+                    StatMiniCard(
+                        icon = Icons.Outlined.AutoStories,
+                        iconTint = BhelTheme.extendedColors.tealAccent,
+                        iconBg = BhelTheme.extendedColors.tealSurface,
+                        label = "Technical Syllabus",
+                        value = "${uiState.technicalSyllabusPercent}%",
+                        supporting = "$completedTechCount/$techTopicsCount units mastered",
+                        onClick = onOpenLearnTab,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("kpi_technical_syllabus_card")
+                    )
+
+                    val todayTest = uiState.todayLatestTest
+                    StatMiniCard(
+                        icon = Icons.Outlined.Assessment,
+                        iconTint = if (todayTest != null) BhelTheme.extendedColors.success else MaterialTheme.colorScheme.primary,
+                        iconBg = if (todayTest != null) BhelTheme.extendedColors.successSurface else MaterialTheme.colorScheme.primaryContainer,
+                        label = "Today's Test Score",
+                        value = if (todayTest != null) {
+                            String.format(Locale.US, "%.1f/%.0f", todayTest.netScore, todayTest.maxScore)
+                        } else {
+                            "—"
+                        },
+                        supporting = if (todayTest != null) {
+                            "${todayTest.accuracyPercent}% acc · ${todayTest.correctCount}/${todayTest.totalQuestions} right"
+                        } else {
+                            "Tap to start daily sprint"
+                        },
+                        onClick = onOpenMockTestTab,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("kpi_todays_test_score_card")
+                    )
+                }
+            }
+
+            // 3. Today's 8-Hour Study Plan
+            item(key = "study_plan_header") {
+                val plannedHrs = uiState.plannedStudyMinutes / 60f
+                val doneHrs = uiState.completedStudyMinutes / 60f
+                SectionHeader(
+                    title = "Today's 8-Hour Study Plan",
+                    subtitle = String.format(Locale.US, "%.1f / %.1f hrs completed · Tap to check off", doneHrs, plannedHrs),
+                    actionLabel = "+ Add",
+                    actionTestTag = "add_study_block_button",
+                    onActionClick = { showAddBlockDialog = true }
+                )
+            }
+
+            items(uiState.studyBlocks, key = { "block_${it.id}" }) { block ->
+                StudyPlanBlockRow(
+                    block = block,
+                    isTimerActive = focusTimer?.blockId == block.id,
+                    onToggleComplete = { onToggleBlock(block) },
+                    onStartTimer = { onStartBlockTimer(block) },
+                    onOpenLinkedTopic = { onOpenTopicDetail(block.topicId) }
+                )
+            }
+
+            if (uiState.studyBlocks.any { it.isCompleted }) {
+                item(key = "reset_plan_row") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onResetTodayPlan,
+                            modifier = Modifier.testTag("reset_daily_plan_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Reset Today's Checkmarks")
+                        }
+                    }
+                }
+            }
+
+            // 4. Weak Topics & Revision Due
+            item(key = "weak_topics_header") {
+                SectionHeader(
+                    title = "Weak Topics & Revision Due",
+                    subtitle = "${uiState.weakAndRevisionTopics.size} priority areas flagged for BHEL ST",
+                    actionLabel = "All Topics",
+                    actionTestTag = "view_all_topics_button",
+                    onActionClick = onOpenLearnTab
+                )
+            }
+
+            if (uiState.weakAndRevisionTopics.isEmpty()) {
+                item(key = "no_weak_topics") {
+                    BhelCard(
+                        containerColor = BhelTheme.extendedColors.successSurface,
+                        borderColor = BhelTheme.extendedColors.success.copy(alpha = 0.35f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = null,
+                                tint = BhelTheme.extendedColors.success,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "All revision topics caught up!",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Take a timed sectional mock to discover new weak spots.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                items(uiState.weakAndRevisionTopics.take(4), key = { "weak_${it.id}" }) { topic ->
+                    WeakTopicActionCard(
+                        topic = topic,
+                        onRevise = { onOpenTopicDetail(topic.id) },
+                        onPractice = { onOpenPracticeWeak(topic.subject) }
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(12.dp)) }
+        }
+    }
+
+    if (showAddBlockDialog) {
+        AddStudyBlockDialog(
+            onDismiss = { showAddBlockDialog = false },
+            onAdd = { slot, title, subject, minutes, type ->
+                onAddStudyBlock(slot, title, subject, minutes, type)
+                showAddBlockDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ExamCountdownHeroCard(
+    uiState: BhelUiState,
+    onContinueLearning: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = ext.heroStart,
+        shadowElevation = 2.dp
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Image(
+                painter = painterResource(id = R.drawable.img_bhel_hero_banner_1796916867400),
+                contentDescription = stringResource(id = R.string.cd_hero_banner),
+                contentScale = ContentScale.Crop,
+                alpha = 0.42f,
+                modifier = Modifier.matchParentSize()
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                ext.heroStart.copy(alpha = 0.94f),
+                                ext.heroStart.copy(alpha = 0.72f),
+                                ext.heroEnd.copy(alpha = 0.45f)
+                            )
+                        )
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MetricPillBadge(
+                        label = "BHEL ST 2027 · ELECTRICAL",
+                        containerColor = ext.tealAccent.copy(alpha = 0.22f),
+                        contentColor = Color.White,
+                        icon = Icons.Filled.Bolt
+                    )
+                    Text(
+                        text = uiState.examDateFormatted,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.onHeroMuted
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "EXAM COUNTDOWN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.tealAccent
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "${uiState.daysRemaining}",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 42.sp,
+                                lineHeight = 44.sp,
+                                color = ext.onHero
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Days Left",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ext.onHeroMuted,
+                                modifier = Modifier.padding(bottom = 7.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = "TARGET",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.onHeroMuted
+                            )
+                            Text(
+                                text = "${uiState.preferences.dailyTargetMinutes / 60}h / Day",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                val nextTopicTitle = uiState.continueTopic?.title ?: "3-Phase Induction Motors"
+                val nextTopicSub = uiState.continueTopic?.subject ?: "Electrical Machines"
+
+                Button(
+                    onClick = onContinueLearning,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("continue_learning_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ext.tealAccent,
+                        contentColor = Color.White
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.Start
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.action_continue_learning),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "$nextTopicSub · $nextTopicTitle",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.9f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActiveFocusTimerCard(
+    timer: ActiveFocusTimer,
+    onTogglePause: () -> Unit,
+    onComplete: () -> Unit,
+    onStop: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    BhelCard(
+        containerColor = ext.tealSurface,
+        borderColor = ext.tealAccent.copy(alpha = 0.5f)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (timer.isRunning) "STUDY SESSION ACTIVE" else "SESSION PAUSED",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ext.onTealSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = timer.blockTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = BhelPrepViewModel.formatDurationClock(timer.remainingSeconds),
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 22.sp,
+                color = ext.onTealSurface
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        val progress = if (timer.totalSeconds > 0) {
+            1f - (timer.remainingSeconds.toFloat() / timer.totalSeconds.toFloat())
+        } else 0f
+        LinearMeterBar(progress = progress, activeColor = ext.tealAccent)
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onTogglePause,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("focus_timer_pause_button")
+            ) {
+                Icon(
+                    imageVector = if (timer.isRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (timer.isRunning) "Pause" else "Resume")
+            }
+            Button(
+                onClick = onComplete,
+                colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("focus_timer_complete_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Mark Done")
+            }
+            IconButton(
+                onClick = onStop,
+                modifier = Modifier.testTag("focus_timer_stop_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Stop,
+                    contentDescription = "Stop study timer",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyCompletionSummaryCard(
+    uiState: BhelUiState,
+    onOpenMockTest: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    val completedBlocks = uiState.studyBlocks.count { it.isCompleted }
+    val totalBlocks = uiState.studyBlocks.size
+
+    BhelCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            CircularProgressRing(
+                progress = uiState.dailyCompletionPercent / 100f,
+                size = 82.dp,
+                strokeWidth = 8.dp,
+                activeColor = ext.tealAccent,
+                centerValue = "${uiState.dailyCompletionPercent}%",
+                centerCaption = "TODAY"
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Daily Completion",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                val doneHours = uiState.completedStudyMinutes / 60f
+                val totalHours = uiState.plannedStudyMinutes / 60f
+                Text(
+                    text = String.format(
+                        Locale.US,
+                        "%.1f of %.1f study hours logged (%d/%d blocks)",
+                        doneHours,
+                        totalHours,
+                        completedBlocks,
+                        totalBlocks
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MetricPillBadge(
+                        label = "${uiState.totalPracticeSolved} MCQs Solved",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    if (uiState.todayLatestTest == null) {
+                        Text(
+                            text = "Take Daily Test →",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ext.tealAccent,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenMockTest)
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudyPlanBlockRow(
+    block: StudyBlockEntity,
+    isTimerActive: Boolean,
+    onToggleComplete: () -> Unit,
+    onStartTimer: () -> Unit,
+    onOpenLinkedTopic: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    val typeEnum = StudyBlockType.entries.firstOrNull { it.name == block.blockType } ?: StudyBlockType.CONCEPT
+    val badgeBg = when (typeEnum) {
+        StudyBlockType.CONCEPT -> MaterialTheme.colorScheme.primaryContainer
+        StudyBlockType.PRACTICE -> ext.tealSurface
+        StudyBlockType.REVISION -> ext.warningSurface
+        StudyBlockType.TEST -> ext.successSurface
+    }
+    val badgeFg = when (typeEnum) {
+        StudyBlockType.CONCEPT -> MaterialTheme.colorScheme.onPrimaryContainer
+        StudyBlockType.PRACTICE -> ext.onTealSurface
+        StudyBlockType.REVISION -> ext.warning
+        StudyBlockType.TEST -> ext.success
+    }
+
+    BhelCard(
+        containerColor = if (block.isCompleted) {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        borderColor = if (isTimerActive) ext.tealAccent else ext.cardBorder,
+        onClick = onToggleComplete,
+        modifier = Modifier.testTag("study_block_${block.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            IconButton(
+                onClick = onToggleComplete,
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("study_block_check_${block.id}")
+            ) {
+                Icon(
+                    imageVector = if (block.isCompleted) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = if (block.isCompleted) "Completed study block" else "Mark study block complete",
+                    tint = if (block.isCompleted) ext.tealAccent else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${block.timeSlot} · ${formatMinutesShort(block.durationMinutes)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    MetricPillBadge(
+                        label = typeEnum.label,
+                        containerColor = badgeBg,
+                        contentColor = badgeFg
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = block.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (block.isCompleted) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    textDecoration = if (block.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = block.subject,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.tealAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenLinkedTopic)
+                            .padding(vertical = 4.dp)
+                    )
+
+                    AnimatedVisibility(visible = !block.isCompleted) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ext.tealSurface,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onStartTimer)
+                                .testTag("start_timer_block_${block.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Timer,
+                                    contentDescription = null,
+                                    tint = ext.onTealSurface,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = if (isTimerActive) "Running" else "Focus",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ext.onTealSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeakTopicActionCard(
+    topic: SyllabusTopicEntity,
+    onRevise: () -> Unit,
+    onPractice: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    BhelCard(
+        onClick = onRevise,
+        modifier = Modifier.testTag("weak_topic_${topic.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (topic.isWeak) {
+                        MetricPillBadge(
+                            label = "Weak Topic",
+                            containerColor = ext.dangerSurface,
+                            contentColor = ext.danger,
+                            icon = Icons.Filled.WarningAmber
+                        )
+                    }
+                    if (topic.needsRevision) {
+                        MetricPillBadge(
+                            label = "Revision Due",
+                            containerColor = ext.warningSurface,
+                            contentColor = ext.warning
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = topic.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${topic.subject} · Weightage ~${topic.weightagePercent}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = "${topic.progressPercent}%",
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        LinearMeterBar(
+            progress = topic.progressPercent / 100f,
+            height = 6.dp,
+            activeColor = if (topic.isWeak) ext.warning else ext.tealAccent
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onRevise,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+            ) {
+                Text("Revise Notes", style = MaterialTheme.typography.labelMedium)
+            }
+            Button(
+                onClick = onPractice,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+            ) {
+                Text("Drill MCQs", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddStudyBlockDialog(
+    onDismiss: () -> Unit,
+    onAdd: (String, String, String, Int, StudyBlockType) -> Unit
+) {
+    var timeSlot by remember { mutableStateOf("21:00 – 22:00") }
+    var title by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("Electrical Machines") }
+    var durationMinutes by remember { mutableIntStateOf(60) }
+    var selectedType by remember { mutableStateOf(StudyBlockType.CONCEPT) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Study Plan Block") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Study Goal / Topic") },
+                    placeholder = { Text("e.g., Synchronous Motor V-Curves") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_block_title_input")
+                )
+                OutlinedTextField(
+                    value = timeSlot,
+                    onValueChange = { timeSlot = it },
+                    label = { Text("Time Slot") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = { Text("Subject") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "Duration: ${formatMinutesShort(durationMinutes)}",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(30, 60, 90, 120).forEach { mins ->
+                        FilterChip(
+                            selected = durationMinutes == mins,
+                            onClick = { durationMinutes = mins },
+                            label = { Text(formatMinutesShort(mins)) }
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StudyBlockType.entries.take(3).forEach { type ->
+                        FilterChip(
+                            selected = selectedType == type,
+                            onClick = { selectedType = type },
+                            label = { Text(type.label.substringBefore(" ")) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onAdd(timeSlot, title, subject, durationMinutes, selectedType) },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.testTag("confirm_add_block_button")
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Add Block")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+private fun formatMinutesShort(minutes: Int): String {
+    return when {
+        minutes < 60 -> "${minutes}m"
+        minutes % 60 == 0 -> "${minutes / 60}h"
+        else -> String.format(Locale.US, "%.1fh", minutes / 60f)
+    }
+}

@@ -1,0 +1,401 @@
+package com.example.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Quiz
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.R
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.LearnScreen
+import com.example.ui.screens.MockTestScreen
+import com.example.ui.screens.PracticeScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.theme.BhelTheme
+
+object BhelRoutes {
+    const val HOME = "home"
+    const val LEARN = "learn"
+    const val PRACTICE = "practice"
+    const val MOCK_TEST = "mock_test"
+    const val PROFILE = "profile"
+}
+
+private data class BhelNavDestination(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val topTitle: String
+)
+
+private val TopLevelDestinations = listOf(
+    BhelNavDestination(
+        route = BhelRoutes.HOME,
+        labelRes = R.string.nav_home,
+        selectedIcon = Icons.Filled.Home,
+        unselectedIcon = Icons.Outlined.Home,
+        topTitle = "BHEL ST 2027"
+    ),
+    BhelNavDestination(
+        route = BhelRoutes.LEARN,
+        labelRes = R.string.nav_learn,
+        selectedIcon = Icons.Filled.MenuBook,
+        unselectedIcon = Icons.Outlined.MenuBook,
+        topTitle = "Learn & Syllabus"
+    ),
+    BhelNavDestination(
+        route = BhelRoutes.PRACTICE,
+        labelRes = R.string.nav_practice,
+        selectedIcon = Icons.Filled.Quiz,
+        unselectedIcon = Icons.Outlined.Quiz,
+        topTitle = "Practice MCQs"
+    ),
+    BhelNavDestination(
+        route = BhelRoutes.MOCK_TEST,
+        labelRes = R.string.nav_mock_test,
+        selectedIcon = Icons.Filled.Assignment,
+        unselectedIcon = Icons.Outlined.Assignment,
+        topTitle = "Mock Test"
+    ),
+    BhelNavDestination(
+        route = BhelRoutes.PROFILE,
+        labelRes = R.string.nav_profile,
+        selectedIcon = Icons.Filled.Person,
+        unselectedIcon = Icons.Outlined.Person,
+        topTitle = "Candidate Profile"
+    )
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BhelAppShell(
+    viewModel: BhelPrepViewModel,
+    isDarkTheme: Boolean
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val focusTimer by viewModel.focusTimer.collectAsStateWithLifecycle()
+    val selectedLearnTopicId by viewModel.selectedTopicForLearn.collectAsStateWithLifecycle()
+    val practiceSubject by viewModel.practiceFilterSubject.collectAsStateWithLifecycle()
+    val practiceWeakOnly by viewModel.practiceWeakOnly.collectAsStateWithLifecycle()
+    val activeMock by viewModel.activeMock.collectAsStateWithLifecycle()
+
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route ?: BhelRoutes.HOME
+    val currentDest = TopLevelDestinations.firstOrNull { it.route == currentRoute } ?: TopLevelDestinations.first()
+
+    fun navigateToTab(route: String) {
+        if (route != currentRoute) {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    val ext = BhelTheme.extendedColors
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavRail = maxWidth >= 600.dp
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                Column {
+                    TopAppBar(
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ext.heroStart),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bolt,
+                                        contentDescription = null,
+                                        tint = ext.tealAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = currentDest.topTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Electrical Engineering Prep",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ext.tealAccent,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = { viewModel.toggleQuickTheme(isDarkTheme) },
+                                modifier = Modifier.testTag("top_bar_theme_toggle")
+                            ) {
+                                Icon(
+                                    imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                    contentDescription = stringResource(id = R.string.cd_toggle_theme),
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        )
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = ext.cardBorder)
+                }
+            },
+            bottomBar = {
+                if (!useNavRail) {
+                    Column {
+                        HorizontalDivider(thickness = 1.dp, color = ext.cardBorder)
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            TopLevelDestinations.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                val label = stringResource(id = dest.labelRes)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateToTab(dest.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = ext.onTealSurface,
+                                        selectedTextColor = ext.tealAccent,
+                                        indicatorColor = ext.tealSurface,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag("nav_item_${dest.route}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useNavRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.fillMaxHeight()
+                    ) {
+                        Spacer(modifier = Modifier.size(8.dp))
+                        TopLevelDestinations.forEach { dest ->
+                            val selected = currentRoute == dest.route
+                            val label = stringResource(id = dest.labelRes)
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateToTab(dest.route) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = label
+                                    )
+                                },
+                                label = { Text(label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = ext.onTealSurface,
+                                    selectedTextColor = ext.tealAccent,
+                                    indicatorColor = ext.tealSurface
+                                ),
+                                modifier = Modifier.testTag("rail_item_${dest.route}")
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .width(1.dp)
+                            .background(ext.cardBorder)
+                    )
+                }
+
+                NavHost(
+                    navController = navController,
+                    startDestination = BhelRoutes.HOME,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    composable(BhelRoutes.HOME) {
+                        DashboardScreen(
+                            uiState = uiState,
+                            focusTimer = focusTimer,
+                            onContinueLearning = { topicId ->
+                                viewModel.openTopicInLearn(topicId)
+                                navigateToTab(BhelRoutes.LEARN)
+                            },
+                            onToggleBlock = viewModel::toggleStudyBlock,
+                            onStartBlockTimer = viewModel::startFocusTimer,
+                            onToggleTimerPause = viewModel::toggleFocusTimerPause,
+                            onCompleteTimerBlock = viewModel::completeActiveTimerBlock,
+                            onStopTimer = viewModel::stopFocusTimer,
+                            onAddStudyBlock = viewModel::addCustomStudyBlock,
+                            onResetTodayPlan = viewModel::resetTodayStudyPlan,
+                            onOpenLearnTab = { navigateToTab(BhelRoutes.LEARN) },
+                            onOpenTopicDetail = { topicId ->
+                                viewModel.openTopicInLearn(topicId)
+                                navigateToTab(BhelRoutes.LEARN)
+                            },
+                            onOpenPracticeWeak = { subject ->
+                                viewModel.setPracticeFilter(subject, weakOnly = false)
+                                navigateToTab(BhelRoutes.PRACTICE)
+                            },
+                            onOpenMockTestTab = { navigateToTab(BhelRoutes.MOCK_TEST) }
+                        )
+                    }
+
+                    composable(BhelRoutes.LEARN) {
+                        LearnScreen(
+                            uiState = uiState,
+                            selectedTopicId = selectedLearnTopicId,
+                            onSelectTopic = viewModel::openTopicInLearn,
+                            onCloseTopic = viewModel::closeTopicDetail,
+                            onUpdateProgress = viewModel::updateTopicProgress,
+                            onToggleWeak = viewModel::toggleTopicWeak,
+                            onToggleRevision = viewModel::toggleTopicRevision,
+                            onPracticeSubject = { subject ->
+                                viewModel.closeTopicDetail()
+                                viewModel.setPracticeFilter(subject, weakOnly = false)
+                                navigateToTab(BhelRoutes.PRACTICE)
+                            }
+                        )
+                    }
+
+                    composable(BhelRoutes.PRACTICE) {
+                        PracticeScreen(
+                            uiState = uiState,
+                            selectedSubject = practiceSubject,
+                            weakOnly = practiceWeakOnly,
+                            onSelectFilter = viewModel::setPracticeFilter,
+                            onAnswerQuestion = viewModel::submitPracticeAnswer,
+                            onOpenTopicNotes = { topicId ->
+                                viewModel.openTopicInLearn(topicId)
+                                navigateToTab(BhelRoutes.LEARN)
+                            }
+                        )
+                    }
+
+                    composable(BhelRoutes.MOCK_TEST) {
+                        MockTestScreen(
+                            uiState = uiState,
+                            activeMock = activeMock,
+                            onStartMock = viewModel::startMockTest,
+                            onSelectAnswer = viewModel::selectMockAnswer,
+                            onClearAnswer = viewModel::clearMockAnswer,
+                            onToggleReview = viewModel::toggleMockReviewFlag,
+                            onJumpToQuestion = viewModel::jumpToMockQuestion,
+                            onSubmitMock = viewModel::submitMockTest,
+                            onExitMock = viewModel::exitMockSession
+                        )
+                    }
+
+                    composable(BhelRoutes.PROFILE) {
+                        ProfileScreen(
+                            uiState = uiState,
+                            onSetThemeMode = viewModel::setThemeMode,
+                            onUpdateCandidateName = viewModel::updateCandidateName,
+                            onShiftExamDate = viewModel::shiftExamDateDays,
+                            onSetExamPresetDays = viewModel::setExamPresetDaysFromToday,
+                            onUpdateDailyTargetHours = viewModel::updateDailyTargetHours,
+                            onResetAllProgress = viewModel::resetAllProgress
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

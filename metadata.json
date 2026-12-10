@@ -1,0 +1,6 @@
+{
+  "name": "BHEL ST Prep",
+  "description": "Mobile-first BHEL ST 2027 Electrical exam preparation app with 8-hour study planner, syllabus tracker, topic practice, and timed mock tests.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
