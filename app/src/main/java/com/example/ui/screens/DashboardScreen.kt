@@ -153,15 +153,16 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val techTopicsCount = uiState.syllabusTopics.count { it.isTechnical }
-                    val completedTechCount = uiState.syllabusTopics.count { it.isTechnical && it.progressPercent >= 100 }
+                    val techSummary = uiState.subjectSummaries.firstOrNull { it.isTechnical }
+                    val doneTechSubs = techSummary?.completedSubtopics ?: 0
+                    val totalTechSubs = techSummary?.subtopicCount ?: 0
                     StatMiniCard(
                         icon = Icons.Outlined.AutoStories,
                         iconTint = BhelTheme.extendedColors.tealAccent,
                         iconBg = BhelTheme.extendedColors.tealSurface,
                         label = "Technical Syllabus",
                         value = "${uiState.technicalSyllabusPercent}%",
-                        supporting = "$completedTechCount/$techTopicsCount units mastered",
+                        supporting = "$doneTechSubs/$totalTechSubs subtopics · 11 topics",
                         onClick = onOpenLearnTab,
                         modifier = Modifier
                             .weight(1f)
@@ -281,8 +282,11 @@ fun DashboardScreen(
                 }
             } else {
                 items(uiState.weakAndRevisionTopics.take(4), key = { "weak_${it.id}" }) { topic ->
+                    val subs = uiState.subtopicsByTopicId[topic.id].orEmpty()
                     WeakTopicActionCard(
                         topic = topic,
+                        completedSubtopics = subs.count { it.isCompleted },
+                        totalSubtopics = subs.size,
                         onRevise = { onOpenTopicDetail(topic.id) },
                         onPractice = { onOpenPracticeWeak(topic.subject) }
                     )
@@ -778,6 +782,8 @@ private fun StudyPlanBlockRow(
 @Composable
 private fun WeakTopicActionCard(
     topic: SyllabusTopicEntity,
+    completedSubtopics: Int,
+    totalSubtopics: Int,
     onRevise: () -> Unit,
     onPractice: () -> Unit
 ) {
@@ -796,19 +802,13 @@ private fun WeakTopicActionCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    StatusBadgePill(status = topic.status)
                     if (topic.isWeak) {
                         MetricPillBadge(
                             label = "Weak Topic",
                             containerColor = ext.dangerSurface,
                             contentColor = ext.danger,
                             icon = Icons.Filled.WarningAmber
-                        )
-                    }
-                    if (topic.needsRevision) {
-                        MetricPillBadge(
-                            label = "Revision Due",
-                            containerColor = ext.warningSurface,
-                            contentColor = ext.warning
                         )
                     }
                 }
@@ -820,7 +820,7 @@ private fun WeakTopicActionCard(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${topic.subject} · Weightage ~${topic.weightagePercent}%",
+                    text = "${topic.subject} · $completedSubtopics/$totalSubtopics subtopics done",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

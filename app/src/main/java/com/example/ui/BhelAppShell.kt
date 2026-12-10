@@ -131,7 +131,9 @@ fun BhelAppShell(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val focusTimer by viewModel.focusTimer.collectAsStateWithLifecycle()
+    val selectedLearnSubject by viewModel.selectedSubjectForLearn.collectAsStateWithLifecycle()
     val selectedLearnTopicId by viewModel.selectedTopicForLearn.collectAsStateWithLifecycle()
+    val selectedLearnSubtopicId by viewModel.selectedSubtopicForLearn.collectAsStateWithLifecycle()
     val practiceSubject by viewModel.practiceFilterSubject.collectAsStateWithLifecycle()
     val practiceWeakOnly by viewModel.practiceWeakOnly.collectAsStateWithLifecycle()
     val activeMock by viewModel.activeMock.collectAsStateWithLifecycle()
@@ -325,7 +327,10 @@ fun BhelAppShell(
                             onStopTimer = viewModel::stopFocusTimer,
                             onAddStudyBlock = viewModel::addCustomStudyBlock,
                             onResetTodayPlan = viewModel::resetTodayStudyPlan,
-                            onOpenLearnTab = { navigateToTab(BhelRoutes.LEARN) },
+                            onOpenLearnTab = {
+                                viewModel.openSubjectInLearn(null)
+                                navigateToTab(BhelRoutes.LEARN)
+                            },
                             onOpenTopicDetail = { topicId ->
                                 viewModel.openTopicInLearn(topicId)
                                 navigateToTab(BhelRoutes.LEARN)
@@ -341,12 +346,21 @@ fun BhelAppShell(
                     composable(BhelRoutes.LEARN) {
                         LearnScreen(
                             uiState = uiState,
+                            selectedSubject = selectedLearnSubject,
                             selectedTopicId = selectedLearnTopicId,
+                            selectedSubtopicId = selectedLearnSubtopicId,
+                            onSelectSubject = viewModel::openSubjectInLearn,
                             onSelectTopic = viewModel::openTopicInLearn,
                             onCloseTopic = viewModel::closeTopicDetail,
-                            onUpdateProgress = viewModel::updateTopicProgress,
-                            onToggleWeak = viewModel::toggleTopicWeak,
-                            onToggleRevision = viewModel::toggleTopicRevision,
+                            onSelectSubtopic = viewModel::openSubtopicInLearn,
+                            onCloseSubtopic = viewModel::closeSubtopicDetail,
+                            onToggleWholeTopicCompleted = viewModel::toggleWholeTopicCompleted,
+                            onToggleTopicWeak = viewModel::toggleTopicWeak,
+                            onToggleTopicRevision = viewModel::toggleTopicRevision,
+                            onToggleSubtopicCompleted = viewModel::toggleSubtopicCompleted,
+                            onToggleSubtopicRevisionDue = viewModel::toggleSubtopicRevisionDue,
+                            onToggleSubtopicWeak = viewModel::toggleSubtopicWeak,
+                            onSaveSubtopicNotes = viewModel::saveSubtopicNotes,
                             onPracticeSubject = { subject ->
                                 viewModel.closeTopicDetail()
                                 viewModel.setPracticeFilter(subject, weakOnly = false)

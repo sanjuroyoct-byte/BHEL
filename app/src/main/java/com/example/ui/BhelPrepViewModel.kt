@@ -6,12 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.BhelRepository
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
+import com.example.data.model.BhelSubjects
 import com.example.data.model.MockTestBlueprint
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.PracticeQuestion
 import com.example.data.model.StudyBlockEntity
 import com.example.data.model.StudyBlockType
+import com.example.data.model.SubjectProgressSummary
+import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
@@ -55,13 +58,20 @@ data class ActiveMockSession(
 data class BhelUiState(
     val isLoading: Boolean = true,
     val preferences: UserPreferences = UserPreferences(),
-    val daysRemaining: Int = 94,
-    val examDateFormatted: String = "14 Mar 2027",
+    val daysRemaining: Int = 48,
+    val examDateFormatted: String = "27 Jan 2027",
     val studyBlocks: List<StudyBlockEntity> = emptyList(),
     val completedStudyMinutes: Int = 0,
     val plannedStudyMinutes: Int = 480,
     val dailyCompletionPercent: Int = 0,
     val syllabusTopics: List<SyllabusTopicEntity> = emptyList(),
+    val allSubtopics: List<SyllabusSubtopicEntity> = emptyList(),
+    val subtopicsByTopicId: Map<String, List<SyllabusSubtopicEntity>> = emptyMap(),
+    val subjectSummaries: List<SubjectProgressSummary> = emptyList(),
+    val completedSubtopicsCount: Int = 0,
+    val pendingSubtopicsCount: Int = 0,
+    val revisionDueSubtopicsCount: Int = 0,
+    val totalSubtopicsCount: Int = 0,
     val technicalSyllabusPercent: Int = 0,
     val overallSyllabusPercent: Int = 0,
     val weakAndRevisionTopics: List<SyllabusTopicEntity> = emptyList(),
@@ -75,6 +85,13 @@ data class BhelUiState(
     val mockBlueprints: List<MockTestBlueprint> = emptyList()
 )
 
+private data class BaseLocalData(
+    val prefs: UserPreferences,
+    val blocks: List<StudyBlockEntity>,
+    val topics: List<SyllabusTopicEntity>,
+    val subtopics: List<SyllabusSubtopicEntity>
+)
+
 class BhelPrepViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = BhelRepository(
@@ -82,8 +99,14 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         prefsRepo = UserPreferencesRepository(application)
     )
 
+    private val _selectedSubjectForLearn = MutableStateFlow<String?>(null)
+    val selectedSubjectForLearn: StateFlow<String?> = _selectedSubjectForLearn.asStateFlow()
+
     private val _selectedTopicForLearn = MutableStateFlow<String?>(null)
     val selectedTopicForLearn: StateFlow<String?> = _selectedTopicForLearn.asStateFlow()
+
+    private val _selectedSubtopicForLearn = MutableStateFlow<String?>(null)
+    val selectedSubtopicForLearn: StateFlow<String?> = _selectedSubtopicForLearn.asStateFlow()
 
     private val _practiceFilterSubject = MutableStateFlow("All")
     val practiceFilterSubject: StateFlow<String> = _practiceFilterSubject.asStateFlow()
@@ -105,13 +128,25 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    val uiState: StateFlow<BhelUiState> = combine(
+    private val baseDataFlow = combine(
         repository.preferencesFlow,
         repository.studyBlocksFlow,
         repository.syllabusTopicsFlow,
+        repository.syllabusSubtopicsFlow
+    ) { prefs, blocks, topics, subtopics ->
+        BaseLocalData(prefs, blocks, topics, subtopics)
+    }
+
+    val uiState: StateFlow<BhelUiState> = combine(
+        baseDataFlow,
         repository.practiceAttemptsFlow,
         repository.mockTestResultsFlow
-    ) { prefs, blocks, topics, attempts, mockResults ->
+    ) { base, attempts, mockResults ->
+        val prefs = base.prefs
+        val blocks = base.blocks
+        val topics = base.topics
+        val subtopics = base.subtopics
+
         val todayEpochDay = currentEpochDay()
         val daysLeft = max(0, (prefs.targetExamEpochDay - todayEpochDay).toInt())
         val todayKey = currentDayKey()
@@ -122,21 +157,55 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             ((completedMins.toFloat() / plannedMins.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
         } else 0
 
-        val technicalTopics = topics.filter { it.isTechnical }
-        val totalTechWeight = technicalTopics.sumOf { it.weightagePercent }.coerceAtLeast(1)
-        val techProgress = if (technicalTopics.isNotEmpty()) {
-            (technicalTopics.sumOf { it.progressPercent * it.weightagePercent }.toFloat() / totalTechWeight).roundToInt()
+        val subtopicsByTopic = subtopics.groupBy { it.topicId }
+            .mapValues { (_, list) -> list.sortedBy { it.sortOrder } }
+
+        val subjectSummaries = BhelSubjects.orderedMainSubjects.map { subjectName ->
+            val subjTopics = topics.filter { it.subject == subjectName }
+            val subjSubtopics = subtopics.filter { it.subject == subjectName }
+            val revDueCount = subjSubtopics.count { it.needsRevision }
+            val doneCount = subjSubtopics.count { it.isCompleted && !it.needsRevision }
+            val pendingCount = subjSubtopics.count { !it.isCompleted && !it.needsRevision }
+            val rawCompleted = subjSubtopics.count { it.isCompleted }
+            val pct = if (subjSubtopics.isNotEmpty()) {
+                ((rawCompleted.toFloat() / subjSubtopics.size.toFloat()) * 100f).roundToInt()
+            } else 0
+            SubjectProgressSummary(
+                subject = subjectName,
+                isTechnical = subjectName == BhelSubjects.ELECTRICAL_ENGINEERING,
+                topicCount = subjTopics.size,
+                subtopicCount = subjSubtopics.size,
+                completedSubtopics = doneCount,
+                pendingSubtopics = pendingCount,
+                revisionDueSubtopics = revDueCount,
+                progressPercent = pct
+            )
+        }
+
+        val techSubtopics = subtopics.filter { it.subject == BhelSubjects.ELECTRICAL_ENGINEERING }
+        val techProgress = if (techSubtopics.isNotEmpty()) {
+            ((techSubtopics.count { it.isCompleted }.toFloat() / techSubtopics.size.toFloat()) * 100f).roundToInt()
         } else 0
 
-        val overallProgress = if (topics.isNotEmpty()) {
-            (topics.sumOf { it.progressPercent }.toFloat() / topics.size).roundToInt()
+        val overallProgress = if (subtopics.isNotEmpty()) {
+            ((subtopics.count { it.isCompleted }.toFloat() / subtopics.size.toFloat()) * 100f).roundToInt()
         } else 0
 
-        val weakAndRev = topics.filter { it.isWeak || it.needsRevision }
-            .sortedWith(compareByDescending<SyllabusTopicEntity> { it.isWeak }.thenBy { it.progressPercent })
+        val revDueSubCount = subtopics.count { it.needsRevision }
+        val doneSubCount = subtopics.count { it.isCompleted && !it.needsRevision }
+        val pendingSubCount = subtopics.count { !it.isCompleted && !it.needsRevision }
+
+        val weakAndRev = topics.filter { topic ->
+            val topicSubs = subtopicsByTopic[topic.id].orEmpty()
+            topic.isWeak || topic.needsRevision || topicSubs.any { it.needsRevision || it.isWeak }
+        }.sortedWith(
+            compareByDescending<SyllabusTopicEntity> { it.isWeak }
+                .thenByDescending { it.needsRevision }
+                .thenBy { it.progressPercent }
+        )
 
         val continueTopic = topics.firstOrNull { it.id == prefs.lastTopicId }
-            ?: topics.firstOrNull { it.progressPercent < 100 }
+            ?: topics.firstOrNull { it.isTechnical && it.progressPercent < 100 }
             ?: topics.firstOrNull()
 
         val todayLatest = mockResults.firstOrNull { it.dayKey == todayKey }
@@ -157,6 +226,13 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             plannedStudyMinutes = plannedMins,
             dailyCompletionPercent = dailyPct,
             syllabusTopics = topics,
+            allSubtopics = subtopics,
+            subtopicsByTopicId = subtopicsByTopic,
+            subjectSummaries = subjectSummaries,
+            completedSubtopicsCount = doneSubCount,
+            pendingSubtopicsCount = pendingSubCount,
+            revisionDueSubtopicsCount = revDueSubCount,
+            totalSubtopicsCount = subtopics.size,
             technicalSyllabusPercent = techProgress,
             overallSyllabusPercent = overallProgress,
             weakAndRevisionTopics = weakAndRev,
@@ -270,16 +346,67 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // Learn & Syllabus actions
+    // Learn & Syllabus 3-level navigation (Subjects -> Topics -> Subtopic Page)
+    fun openSubjectInLearn(subject: String?) {
+        _selectedSubjectForLearn.value = subject
+        _selectedTopicForLearn.value = null
+        _selectedSubtopicForLearn.value = null
+    }
+
     fun openTopicInLearn(topicId: String) {
+        val topic = uiState.value.syllabusTopics.firstOrNull { it.id == topicId }
+        if (topic != null) {
+            _selectedSubjectForLearn.value = topic.subject
+        }
         _selectedTopicForLearn.value = topicId
+        _selectedSubtopicForLearn.value = null
         viewModelScope.launch {
             repository.setLastTopicId(topicId)
         }
     }
 
+    fun openSubtopicInLearn(subtopicId: String) {
+        _selectedSubtopicForLearn.value = subtopicId
+    }
+
+    fun closeSubtopicDetail() {
+        _selectedSubtopicForLearn.value = null
+    }
+
     fun closeTopicDetail() {
+        _selectedSubtopicForLearn.value = null
         _selectedTopicForLearn.value = null
+    }
+
+    fun toggleSubtopicCompleted(subtopic: SyllabusSubtopicEntity) {
+        viewModelScope.launch {
+            repository.toggleSubtopicCompleted(subtopic)
+        }
+    }
+
+    fun toggleSubtopicRevisionDue(subtopic: SyllabusSubtopicEntity) {
+        viewModelScope.launch {
+            repository.setSubtopicRevisionDue(subtopic, !subtopic.needsRevision)
+        }
+    }
+
+    fun toggleSubtopicWeak(subtopic: SyllabusSubtopicEntity) {
+        viewModelScope.launch {
+            repository.setSubtopicWeak(subtopic, !subtopic.isWeak)
+        }
+    }
+
+    fun saveSubtopicNotes(subtopicId: String, notes: String) {
+        viewModelScope.launch {
+            repository.saveSubtopicNotes(subtopicId, notes)
+        }
+    }
+
+    fun toggleWholeTopicCompleted(topic: SyllabusTopicEntity) {
+        viewModelScope.launch {
+            val markDone = topic.progressPercent < 100
+            repository.toggleWholeTopicCompleted(topic.id, markDone)
+        }
     }
 
     fun updateTopicProgress(topicId: String, progressPercent: Int) {

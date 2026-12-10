@@ -33,7 +33,7 @@ class UserPreferencesRepository(private val context: Context) {
             candidateName = prefs[Keys.CANDIDATE_NAME] ?: "BHEL Aspirant",
             targetExamEpochDay = prefs[Keys.TARGET_EXAM_EPOCH_DAY] ?: DEFAULT_EXAM_EPOCH_DAY,
             dailyTargetMinutes = prefs[Keys.DAILY_TARGET_MINUTES] ?: 480,
-            lastTopicId = prefs[Keys.LAST_TOPIC_ID] ?: "em_induction"
+            lastTopicId = prefs[Keys.LAST_TOPIC_ID] ?: "ee_05_machines"
         )
     }
 
@@ -59,7 +59,7 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     companion object {
-        // March 14, 2027 (days since 1970-01-01)
-        const val DEFAULT_EXAM_EPOCH_DAY = 20891L
+        // 27 January 2027 — Official tentative exam date from BHEL ST 2027 Advt. 03/2026
+        const val DEFAULT_EXAM_EPOCH_DAY = 20845L
     }
 }

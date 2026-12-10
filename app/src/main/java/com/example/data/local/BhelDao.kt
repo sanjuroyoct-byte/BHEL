@@ -8,6 +8,7 @@ import androidx.room.Update
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.StudyBlockEntity
+import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -37,7 +38,7 @@ interface StudyBlockDao {
 
 @Dao
 interface SyllabusTopicDao {
-    @Query("SELECT * FROM syllabus_topics ORDER BY isTechnical DESC, weightagePercent DESC, title ASC")
+    @Query("SELECT * FROM syllabus_topics ORDER BY isTechnical DESC, subject ASC, topicNumber ASC")
     fun observeAllTopics(): Flow<List<SyllabusTopicEntity>>
 
     @Query("SELECT COUNT(*) FROM syllabus_topics")
@@ -60,6 +61,39 @@ interface SyllabusTopicDao {
 
     @Query("UPDATE syllabus_topics SET progressPercent = 0, lastStudiedMillis = 0")
     suspend fun resetAllProgress()
+}
+
+@Dao
+interface SyllabusSubtopicDao {
+    @Query("SELECT * FROM syllabus_subtopics ORDER BY topicId ASC, sortOrder ASC")
+    fun observeAllSubtopics(): Flow<List<SyllabusSubtopicEntity>>
+
+    @Query("SELECT * FROM syllabus_subtopics WHERE topicId = :topicId ORDER BY sortOrder ASC")
+    suspend fun getSubtopicsForTopic(topicId: String): List<SyllabusSubtopicEntity>
+
+    @Query("SELECT COUNT(*) FROM syllabus_subtopics")
+    suspend fun countSubtopics(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(subtopics: List<SyllabusSubtopicEntity>)
+
+    @Query("UPDATE syllabus_subtopics SET isCompleted = :completed, lastUpdatedMillis = :timestamp WHERE id = :subtopicId")
+    suspend fun setSubtopicCompleted(subtopicId: String, completed: Boolean, timestamp: Long)
+
+    @Query("UPDATE syllabus_subtopics SET needsRevision = :needsRevision, lastUpdatedMillis = :timestamp WHERE id = :subtopicId")
+    suspend fun setSubtopicRevisionDue(subtopicId: String, needsRevision: Boolean, timestamp: Long)
+
+    @Query("UPDATE syllabus_subtopics SET isWeak = :isWeak, lastUpdatedMillis = :timestamp WHERE id = :subtopicId")
+    suspend fun setSubtopicWeak(subtopicId: String, isWeak: Boolean, timestamp: Long)
+
+    @Query("UPDATE syllabus_subtopics SET personalNotes = :notes, lastUpdatedMillis = :timestamp WHERE id = :subtopicId")
+    suspend fun updateSubtopicNotes(subtopicId: String, notes: String, timestamp: Long)
+
+    @Query("UPDATE syllabus_subtopics SET isCompleted = :completed, lastUpdatedMillis = :timestamp WHERE topicId = :topicId")
+    suspend fun setAllSubtopicsCompletedForTopic(topicId: String, completed: Boolean, timestamp: Long)
+
+    @Query("UPDATE syllabus_subtopics SET isCompleted = 0, needsRevision = 0, isWeak = 0, personalNotes = '', lastUpdatedMillis = 0")
+    suspend fun resetAllSubtopicProgress()
 }
 
 @Dao

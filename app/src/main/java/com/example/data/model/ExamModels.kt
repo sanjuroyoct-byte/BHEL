@@ -21,6 +21,26 @@ enum class StudyBlockType(val label: String) {
     TEST("Timed Test")
 }
 
+enum class SyllabusStatus(val label: String) {
+    COMPLETED("Completed"),
+    REVISION_DUE("Revision Due"),
+    PENDING("Pending")
+}
+
+object BhelSubjects {
+    const val ELECTRICAL_ENGINEERING = "Electrical Engineering"
+    const val REASONING = "Reasoning – 20 questions"
+    const val ENGLISH = "English – 20 questions"
+    const val GENERAL_KNOWLEDGE = "General Knowledge – 10 questions"
+
+    val orderedMainSubjects: List<String> = listOf(
+        ELECTRICAL_ENGINEERING,
+        REASONING,
+        ENGLISH,
+        GENERAL_KNOWLEDGE
+    )
+}
+
 @Entity(tableName = "study_blocks")
 data class StudyBlockEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -38,7 +58,9 @@ data class StudyBlockEntity(
 data class SyllabusTopicEntity(
     @PrimaryKey val id: String,
     val subject: String,
+    val topicNumber: Int,
     val title: String,
+    val questionWeightLabel: String,
     val weightagePercent: Int,
     val isTechnical: Boolean,
     val progressPercent: Int = 0,
@@ -54,6 +76,34 @@ data class SyllabusTopicEntity(
 
     val formulas: List<String>
         get() = formulasSerialized.split("||").filter { it.isNotBlank() }
+
+    val status: SyllabusStatus
+        get() = when {
+            needsRevision -> SyllabusStatus.REVISION_DUE
+            progressPercent >= 100 -> SyllabusStatus.COMPLETED
+            else -> SyllabusStatus.PENDING
+        }
+}
+
+@Entity(tableName = "syllabus_subtopics")
+data class SyllabusSubtopicEntity(
+    @PrimaryKey val id: String,
+    val topicId: String,
+    val subject: String,
+    val sortOrder: Int,
+    val title: String,
+    val isCompleted: Boolean = false,
+    val needsRevision: Boolean = false,
+    val isWeak: Boolean = false,
+    val personalNotes: String = "",
+    val lastUpdatedMillis: Long = 0L
+) {
+    val status: SyllabusStatus
+        get() = when {
+            needsRevision -> SyllabusStatus.REVISION_DUE
+            isCompleted -> SyllabusStatus.COMPLETED
+            else -> SyllabusStatus.PENDING
+        }
 }
 
 @Entity(tableName = "practice_attempts")
@@ -109,7 +159,18 @@ data class MockTestBlueprint(
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val candidateName: String = "BHEL Aspirant",
-    val targetExamEpochDay: Long = 20891L, // 2027-03-14
+    val targetExamEpochDay: Long = 20845L, // 27 Jan 2027 (official Advt. 03/2026)
     val dailyTargetMinutes: Int = 480,
-    val lastTopicId: String = "em_induction"
+    val lastTopicId: String = "ee_05_machines"
+)
+
+data class SubjectProgressSummary(
+    val subject: String,
+    val isTechnical: Boolean,
+    val topicCount: Int,
+    val subtopicCount: Int,
+    val completedSubtopics: Int,
+    val pendingSubtopics: Int,
+    val revisionDueSubtopics: Int,
+    val progressPercent: Int
 )
