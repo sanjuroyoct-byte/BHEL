@@ -39,8 +39,8 @@ import com.example.ui.BhelPrepViewModel
 import com.example.ui.screens.AuthScreen
 import com.example.ui.theme.BhelPrepTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,12 +58,45 @@ class MainActivity : ComponentActivity() {
 private fun BhelRootApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val auth = remember { Firebase.auth }
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val networkMonitor = remember(context) { NetworkMonitor(context.applicationContext) }
     val isOnline by networkMonitor.isOnlineFlow.collectAsStateWithLifecycle(
         initialValue = networkMonitor.isCurrentlyOnline()
     )
+    val isFirebaseConfigured = remember(context) {
+        FirebaseApp.getApps(context).isNotEmpty()
+    }
+    val systemDark = isSystemInDarkTheme()
+
+    if (!isFirebaseConfigured) {
+        var useLocalOfflineMode by remember { mutableStateOf(false) }
+        if (!useLocalOfflineMode) {
+            ApplyEdgeToEdgeBars(useDarkTheme = systemDark)
+            BhelPrepTheme(darkTheme = systemDark) {
+                AuthScreen(
+                    isOnline = isOnline,
+                    isAutoSigningIn = false,
+                    isFirebaseConfigured = false,
+                    onAuthSuccess = {},
+                    onContinueLocalOnly = { useLocalOfflineMode = true }
+                )
+            }
+        } else {
+            BhelAuthenticatedWorkspace(
+                userKey = "local_offline_student",
+                userId = "local_offline_student",
+                displayName = "BHEL Aspirant (Local)",
+                email = null,
+                photoUrl = null,
+                enableCloudSync = false,
+                systemDark = systemDark,
+                onSignOut = { useLocalOfflineMode = false }
+            )
+        }
+        return
+    }
+
+    val auth = remember { Firebase.auth }
+    val credentialManager = remember(context) { CredentialManager.create(context) }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     var isAutoSigningIn by remember { mutableStateOf(auth.currentUser == null) }
 
@@ -81,7 +114,6 @@ private fun BhelRootApp() {
         }
     }
 
-    val systemDark = isSystemInDarkTheme()
     val user = currentUser
 
     if (user == null) {
@@ -90,81 +122,132 @@ private fun BhelRootApp() {
             AuthScreen(
                 isOnline = isOnline,
                 isAutoSigningIn = isAutoSigningIn,
+                isFirebaseConfigured = true,
                 onAuthSuccess = { isAutoSigningIn = false }
             )
         }
     } else {
-        // Key both composition and ViewModel by uid so signing out or switching accounts
-        // cleanly disposes state and re-binds repositories to the new account.
-        key(user.uid) {
-            val prepViewModel: BhelPrepViewModel = viewModel(
-                key = user.uid,
-                factory = viewModelFactory {
-                    initializer {
-                        val app = checkNotNull(this[APPLICATION_KEY]) {
-                            "APPLICATION_KEY missing from CreationExtras"
-                        }
-                        val databaseId = app.getString(R.string.firestore_database_id)
-                        val firestore = FirebaseFirestore.getInstance(databaseId)
-                        BhelPrepViewModel(
-                            repository = BhelRepository(
-                                database = BhelDatabase.getInstance(app),
-                                prefsRepo = UserPreferencesRepository(app)
-                            ),
-                            cloudSyncRepository = CloudSyncRepository(firestore),
-                            networkMonitor = NetworkMonitor(app),
-                            currentUserId = user.uid,
-                            userDisplayName = user.displayName,
-                            userEmail = user.email,
-                            userPhotoUrl = user.photoUrl?.toString()
-                        )
-                    }
-                }
-            )
-            val aiTeacherViewModel: AiTeacherViewModel = viewModel(
-                key = "${user.uid}_ai_teacher",
-                factory = viewModelFactory {
-                    initializer {
-                        val app = checkNotNull(this[APPLICATION_KEY]) {
-                            "APPLICATION_KEY missing from CreationExtras"
-                        }
-                        AiTeacherViewModel(
-                            repository = BhelRepository(
-                                database = BhelDatabase.getInstance(app),
-                                prefsRepo = UserPreferencesRepository(app)
-                            ),
-                            onLocalDataMutated = { prepViewModel.notifyExternalLocalChange() }
-                        )
-                    }
-                }
-            )
-            val uiState by prepViewModel.uiState.collectAsStateWithLifecycle()
-            val useDarkTheme = when (uiState.preferences.themeMode) {
-                ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
-                ThemeMode.SYSTEM -> systemDark
-            }
-
-            ApplyEdgeToEdgeBars(useDarkTheme = useDarkTheme)
-            BhelPrepTheme(darkTheme = useDarkTheme) {
-                BhelAppShell(
-                    viewModel = prepViewModel,
-                    aiTeacherViewModel = aiTeacherViewModel,
-                    isDarkTheme = useDarkTheme,
-                    onSignOut = {
-                        signOutGoogleAccount(
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            beforeSignOut = {
-                                aiTeacherViewModel.cancelActiveJobs()
-                                prepViewModel.prepareForSignOut()
-                            }
-                        )
+        BhelAuthenticatedWorkspace(
+            userKey = user.uid,
+            userId = user.uid,
+            displayName = user.displayName,
+            email = user.email,
+            photoUrl = user.photoUrl?.toString(),
+            enableCloudSync = true,
+            systemDark = systemDark,
+            onSignOut = { prepVm, aiVm ->
+                signOutGoogleAccount(
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    beforeSignOut = {
+                        aiVm.cancelActiveJobs()
+                        prepVm.prepareForSignOut()
                     }
                 )
             }
+        )
+    }
+}
+
+@Composable
+private fun BhelAuthenticatedWorkspace(
+    userKey: String,
+    userId: String,
+    displayName: String?,
+    email: String?,
+    photoUrl: String?,
+    enableCloudSync: Boolean,
+    systemDark: Boolean,
+    onSignOut: (BhelPrepViewModel, AiTeacherViewModel) -> Unit
+) {
+    // Key both composition and ViewModel by userKey so signing out or switching accounts
+    // cleanly disposes state and re-binds repositories to the new account.
+    key(userKey) {
+        val prepViewModel: BhelPrepViewModel = viewModel(
+            key = userKey,
+            factory = viewModelFactory {
+                initializer {
+                    val app = checkNotNull(this[APPLICATION_KEY]) {
+                        "APPLICATION_KEY missing from CreationExtras"
+                    }
+                    val cloudRepo = if (enableCloudSync) {
+                        CloudSyncRepository(CloudSyncRepository.resolveFirestoreInstance(app))
+                    } else null
+                    BhelPrepViewModel(
+                        repository = BhelRepository(
+                            database = BhelDatabase.getInstance(app),
+                            prefsRepo = UserPreferencesRepository(app)
+                        ),
+                        cloudSyncRepository = cloudRepo,
+                        networkMonitor = NetworkMonitor(app),
+                        currentUserId = userId,
+                        userDisplayName = displayName,
+                        userEmail = email,
+                        userPhotoUrl = photoUrl
+                    )
+                }
+            }
+        )
+        val aiTeacherViewModel: AiTeacherViewModel = viewModel(
+            key = "${userKey}_ai_teacher",
+            factory = viewModelFactory {
+                initializer {
+                    val app = checkNotNull(this[APPLICATION_KEY]) {
+                        "APPLICATION_KEY missing from CreationExtras"
+                    }
+                    AiTeacherViewModel(
+                        repository = BhelRepository(
+                            database = BhelDatabase.getInstance(app),
+                            prefsRepo = UserPreferencesRepository(app)
+                        ),
+                        onLocalDataMutated = { prepViewModel.notifyExternalLocalChange() }
+                    )
+                }
+            }
+        )
+        val uiState by prepViewModel.uiState.collectAsStateWithLifecycle()
+        val useDarkTheme = when (uiState.preferences.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> systemDark
+        }
+
+        ApplyEdgeToEdgeBars(useDarkTheme = useDarkTheme)
+        BhelPrepTheme(darkTheme = useDarkTheme) {
+            BhelAppShell(
+                viewModel = prepViewModel,
+                aiTeacherViewModel = aiTeacherViewModel,
+                isDarkTheme = useDarkTheme,
+                onSignOut = { onSignOut(prepViewModel, aiTeacherViewModel) }
+            )
         }
     }
+}
+
+@Composable
+private fun BhelAuthenticatedWorkspace(
+    userKey: String,
+    userId: String,
+    displayName: String?,
+    email: String?,
+    photoUrl: String?,
+    enableCloudSync: Boolean,
+    systemDark: Boolean,
+    onSignOut: () -> Unit
+) {
+    BhelAuthenticatedWorkspace(
+        userKey = userKey,
+        userId = userId,
+        displayName = displayName,
+        email = email,
+        photoUrl = photoUrl,
+        enableCloudSync = enableCloudSync,
+        systemDark = systemDark,
+        onSignOut = { prepVm, aiVm ->
+            aiVm.cancelActiveJobs()
+            onSignOut()
+        }
+    )
 }
 
 @Composable

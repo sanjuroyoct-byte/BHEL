@@ -1,7 +1,6 @@
 package com.example.data.cloud
 
 import android.content.Context
-import com.example.R
 import com.example.data.model.AiTeacherProgressEntity
 import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.MistakeNoteEntity
@@ -31,9 +30,7 @@ class CloudSyncRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        resolveFirestoreInstance(context.applicationContext)
     )
 
     private fun requireUserId(expectedUserId: String): String {
@@ -645,6 +642,29 @@ class CloudSyncRepository(
         fun sanitizeDocId(raw: String): String {
             val cleaned = raw.replace(VALID_ID_REGEX, "_").take(120)
             return cleaned.ifBlank { "doc_${System.currentTimeMillis()}" }
+        }
+
+        fun resolveFirestoreDatabaseId(context: Context): String? {
+            val resId = context.resources.getIdentifier(
+                "firestore_database_id",
+                "string",
+                context.packageName
+            )
+            if (resId == 0) return null
+            return try {
+                context.getString(resId).takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        fun resolveFirestoreInstance(context: Context): FirebaseFirestore {
+            val dbId = resolveFirestoreDatabaseId(context)
+            return if (dbId != null) {
+                FirebaseFirestore.getInstance(dbId)
+            } else {
+                FirebaseFirestore.getInstance()
+            }
         }
     }
 }

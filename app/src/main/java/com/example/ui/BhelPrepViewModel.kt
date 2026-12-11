@@ -190,7 +190,7 @@ private data class AnalyticsLocalData(
 
 class BhelPrepViewModel(
     private val repository: BhelRepository,
-    private val cloudSyncRepository: CloudSyncRepository,
+    private val cloudSyncRepository: CloudSyncRepository?,
     private val networkMonitor: NetworkMonitor,
     private val currentUserId: String,
     private val userDisplayName: String? = null,
@@ -209,7 +209,11 @@ class BhelPrepViewModel(
             accountDisplayName = userDisplayName?.takeIf { it.isNotBlank() } ?: "Student Account",
             accountEmail = userEmail.orEmpty(),
             isOnline = networkMonitor.isCurrentlyOnline(),
-            syncStatus = if (networkMonitor.isCurrentlyOnline()) CloudSyncStatus.IDLE else CloudSyncStatus.OFFLINE
+            syncStatus = when {
+                cloudSyncRepository == null -> CloudSyncStatus.OFFLINE
+                networkMonitor.isCurrentlyOnline() -> CloudSyncStatus.IDLE
+                else -> CloudSyncStatus.OFFLINE
+            }
         )
     )
     val syncUiState: StateFlow<SyncUiState> = _syncUiState.asStateFlow()
@@ -305,6 +309,7 @@ class BhelPrepViewModel(
     }
 
     private fun markLocalChangeForCloudSync() {
+        if (cloudSyncRepository == null) return
         _syncUiState.update {
             it.copy(
                 pendingLocalChanges = true,
@@ -320,6 +325,18 @@ class BhelPrepViewModel(
     }
 
     fun syncWithCloud(showSnackbarOnSuccess: Boolean = true) {
+        val syncRepo = cloudSyncRepository
+        if (syncRepo == null) {
+            _syncUiState.update {
+                it.copy(
+                    syncStatus = CloudSyncStatus.OFFLINE,
+                    snackbarMessage = if (showSnackbarOnSuccess) {
+                        "Cloud sync is unavailable in this local-only build. Use Export/Import JSON Backup in Profile to save your progress."
+                    } else it.snackbarMessage
+                )
+            }
+            return
+        }
         if (currentUserId.isBlank()) return
         if (!networkMonitor.isCurrentlyOnline()) {
             _syncUiState.update {
@@ -343,7 +360,7 @@ class BhelPrepViewModel(
                     )
                 }
                 try {
-                    val pullResult = cloudSyncRepository.pullFullSnapshot(currentUserId)
+                    val pullResult = syncRepo.pullFullSnapshot(currentUserId)
                     val cloudSnapshot = pullResult.getOrElse { error ->
                         _syncUiState.update {
                             it.copy(
@@ -357,7 +374,7 @@ class BhelPrepViewModel(
                     val mergedCount = repository.mergeCloudSnapshot(cloudSnapshot)
                     val localSnapshot = repository.getLocalSnapshotForCloud()
 
-                    val pushResult = cloudSyncRepository.pushLocalSnapshot(
+                    val pushResult = syncRepo.pushLocalSnapshot(
                         userId = currentUserId,
                         email = userEmail,
                         photoUrl = userPhotoUrl,
