@@ -297,14 +297,14 @@ object GeneralQuestionBank {
         // 04 Misspelling / Wrong Usage of Word
         PracticeQuestion(
             id = "eng_q17", topicId = "eng_05_spelling", subject = ENG, difficulty = "Spelling",
-            question = "Identify the correctly spelled English word:",
+            question = "Identify the correctly spelled word referring to routine upkeep of machinery:",
             options = listOf("Maintanance", "Maintainance", "Maintenance", "Maintenence"),
             correctIndex = 2,
             explanation = "'Maintenance' is the correct spelling (note '-ten-' in the middle)."
         ),
         PracticeQuestion(
             id = "eng_q18", topicId = "eng_05_spelling", subject = ENG, difficulty = "Spelling",
-            question = "Identify the correctly spelled English word:",
+            question = "Choose the correctly spelled word meaning 'to provide space or adjust to':",
             options = listOf("Accomodate", "Acommodate", "Accommodate", "Accommadate"),
             correctIndex = 2,
             explanation = "'Accommodate' has double 'c' and double 'm'."

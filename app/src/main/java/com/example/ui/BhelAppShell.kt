@@ -23,8 +23,13 @@ import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MenuBook
@@ -35,6 +40,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Quiz
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,12 +53,18 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +80,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.data.cloud.CloudSyncStatus
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LearnScreen
@@ -135,9 +148,11 @@ private val TopLevelDestinations = listOf(
 @Composable
 fun BhelAppShell(
     viewModel: BhelPrepViewModel,
-    isDarkTheme: Boolean
+    isDarkTheme: Boolean,
+    onSignOut: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val syncUiState by viewModel.syncUiState.collectAsStateWithLifecycle()
     val focusTimer by viewModel.focusTimer.collectAsStateWithLifecycle()
     val activeHomeTab by viewModel.activeHomeTab.collectAsStateWithLifecycle()
     val selectedPlannerDay by viewModel.selectedPlannerDay.collectAsStateWithLifecycle()
@@ -150,6 +165,16 @@ fun BhelAppShell(
     val activeMock by viewModel.activeMock.collectAsStateWithLifecycle()
     val reviewingSavedMock by viewModel.reviewingSavedMock.collectAsStateWithLifecycle()
     val activeMistakeRetest by viewModel.activeMistakeRetest.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(syncUiState.snackbarMessage) {
+        val message = syncUiState.snackbarMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = message,
+            duration = SnackbarDuration.Short
+        )
+        viewModel.dismissSnackbar()
+    }
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -177,6 +202,7 @@ fun BhelAppShell(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 Column {
                     TopAppBar(
@@ -218,6 +244,39 @@ fun BhelAppShell(
                         },
                         actions = {
                             IconButton(
+                                onClick = { viewModel.syncWithCloud(showSnackbarOnSuccess = true) },
+                                enabled = syncUiState.syncStatus != CloudSyncStatus.SYNCING,
+                                modifier = Modifier.testTag("top_bar_sync_button")
+                            ) {
+                                val (syncIcon, syncTint, syncDesc) = when {
+                                    !syncUiState.isOnline -> Triple(
+                                        Icons.Filled.CloudOff,
+                                        ext.warning,
+                                        "Offline mode — local progress active"
+                                    )
+                                    syncUiState.syncStatus == CloudSyncStatus.SYNCING -> Triple(
+                                        Icons.Filled.CloudSync,
+                                        ext.tealAccent,
+                                        "Syncing progress with cloud"
+                                    )
+                                    syncUiState.syncStatus == CloudSyncStatus.ERROR -> Triple(
+                                        Icons.Filled.ErrorOutline,
+                                        ext.danger,
+                                        "Cloud sync error — tap to retry"
+                                    )
+                                    else -> Triple(
+                                        Icons.Filled.CloudDone,
+                                        ext.tealAccent,
+                                        "Synced with cloud — tap to sync now"
+                                    )
+                                }
+                                Icon(
+                                    imageVector = syncIcon,
+                                    contentDescription = syncDesc,
+                                    tint = syncTint
+                                )
+                            }
+                            IconButton(
                                 onClick = { viewModel.toggleQuickTheme(isDarkTheme) },
                                 modifier = Modifier.testTag("top_bar_theme_toggle")
                             ) {
@@ -233,6 +292,11 @@ fun BhelAppShell(
                         )
                     )
                     HorizontalDivider(thickness = 1.dp, color = ext.cardBorder)
+                    SyncStatusBanner(
+                        syncUiState = syncUiState,
+                        onRetrySync = { viewModel.syncWithCloud(showSnackbarOnSuccess = true) },
+                        onDismissError = viewModel::dismissError
+                    )
                 }
             },
             bottomBar = {
@@ -320,6 +384,27 @@ fun BhelAppShell(
                     )
                 }
 
+                if (uiState.isLoading) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(24.dp)
+                        ) {
+                            CircularProgressIndicator(color = ext.tealAccent)
+                            Text(
+                                text = "Preparing your BHEL ST 2027 workspace...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
                 NavHost(
                     navController = navController,
                     startDestination = BhelRoutes.HOME,
@@ -459,6 +544,7 @@ fun BhelAppShell(
                             onToggleSubtopicCompleted = viewModel::toggleSubtopicCompleted,
                             onToggleSubtopicBookmark = viewModel::toggleSubtopicBookmark,
                             onToggleSubtopicRevisionDue = viewModel::toggleSubtopicRevisionDue,
+                            onMarkSubtopicRevised = viewModel::markSubtopicRevised,
                             onToggleSubtopicWeak = viewModel::toggleSubtopicWeak,
                             onSaveSubtopicNotes = viewModel::saveSubtopicNotes,
                             onPracticeSubject = { subject ->
@@ -503,6 +589,7 @@ fun BhelAppShell(
                     composable(BhelRoutes.PROFILE) {
                         ProfileScreen(
                             uiState = uiState,
+                            syncUiState = syncUiState,
                             onSetThemeMode = viewModel::setThemeMode,
                             onUpdateCandidateName = viewModel::updateCandidateName,
                             onShiftExamDate = viewModel::shiftExamDateDays,
@@ -512,9 +599,105 @@ fun BhelAppShell(
                             onOpenAnalytics = {
                                 viewModel.setHomeWorkspaceTab(HomeWorkspaceTab.ANALYTICS)
                                 navigateToTab(BhelRoutes.HOME)
-                            }
+                            },
+                            onSyncNow = { viewModel.syncWithCloud(showSnackbarOnSuccess = true) },
+                            onExportBackupJson = { viewModel.exportBackupJson() },
+                            onRestoreBackupJson = viewModel::restoreBackupJson,
+                            onShowMessage = viewModel::showTransientMessage,
+                            onSignOut = onSignOut
                         )
                     }
+                }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncStatusBanner(
+    syncUiState: SyncUiState,
+    onRetrySync: () -> Unit,
+    onDismissError: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    val errorText = syncUiState.errorMessage
+    when {
+        errorText != null -> {
+            Surface(
+                color = ext.danger.copy(alpha = 0.12f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("sync_error_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ErrorOutline,
+                        contentDescription = null,
+                        tint = ext.danger,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = errorText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onRetrySync) {
+                        Text("Retry", style = MaterialTheme.typography.labelMedium)
+                    }
+                    IconButton(
+                        onClick = onDismissError,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Dismiss sync alert",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+        !syncUiState.isOnline -> {
+            Surface(
+                color = ext.warning.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("offline_mode_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CloudOff,
+                        contentDescription = null,
+                        tint = ext.warning,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (syncUiState.pendingLocalChanges) {
+                            "Offline mode · Changes saved locally and queued to sync when internet returns."
+                        } else {
+                            "Offline mode · Full syllabus, notes, and mock tests work offline."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

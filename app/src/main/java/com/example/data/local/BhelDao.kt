@@ -37,12 +37,21 @@ interface StudyBlockDao {
 
     @Query("DELETE FROM study_blocks WHERE id = :id")
     suspend fun deleteBlockById(id: Int)
+
+    @Query("SELECT * FROM study_blocks ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllBlocksSnapshot(): List<StudyBlockEntity>
+
+    @Query("DELETE FROM study_blocks")
+    suspend fun clearAllBlocks()
 }
 
 @Dao
 interface SyllabusTopicDao {
     @Query("SELECT * FROM syllabus_topics ORDER BY isTechnical DESC, subject ASC, topicNumber ASC")
     fun observeAllTopics(): Flow<List<SyllabusTopicEntity>>
+
+    @Query("SELECT * FROM syllabus_topics ORDER BY isTechnical DESC, subject ASC, topicNumber ASC")
+    suspend fun getAllTopicsSnapshot(): List<SyllabusTopicEntity>
 
     @Query("SELECT COUNT(*) FROM syllabus_topics")
     suspend fun countTopics(): Int
@@ -71,6 +80,9 @@ interface SyllabusSubtopicDao {
     @Query("SELECT * FROM syllabus_subtopics ORDER BY topicId ASC, sortOrder ASC")
     fun observeAllSubtopics(): Flow<List<SyllabusSubtopicEntity>>
 
+    @Query("SELECT * FROM syllabus_subtopics ORDER BY topicId ASC, sortOrder ASC")
+    suspend fun getAllSubtopicsSnapshot(): List<SyllabusSubtopicEntity>
+
     @Query("SELECT * FROM syllabus_subtopics WHERE topicId = :topicId ORDER BY sortOrder ASC")
     suspend fun getSubtopicsForTopic(topicId: String): List<SyllabusSubtopicEntity>
 
@@ -98,6 +110,19 @@ interface SyllabusSubtopicDao {
     @Query("UPDATE syllabus_subtopics SET isCompleted = :completed, lastUpdatedMillis = :timestamp WHERE topicId = :topicId")
     suspend fun setAllSubtopicsCompletedForTopic(topicId: String, completed: Boolean, timestamp: Long)
 
+    @Query(
+        "UPDATE syllabus_subtopics SET isCompleted = :completed, needsRevision = :needsRevision, isWeak = :isWeak, isBookmarked = :bookmarked, personalNotes = :notes, lastUpdatedMillis = :timestamp WHERE id = :subtopicId"
+    )
+    suspend fun updateSubtopicState(
+        subtopicId: String,
+        completed: Boolean,
+        needsRevision: Boolean,
+        isWeak: Boolean,
+        bookmarked: Boolean,
+        notes: String,
+        timestamp: Long
+    )
+
     @Query("UPDATE syllabus_subtopics SET isCompleted = 0, needsRevision = 0, isWeak = 0, isBookmarked = 0, personalNotes = '', lastUpdatedMillis = 0")
     suspend fun resetAllSubtopicProgress()
 }
@@ -106,6 +131,9 @@ interface SyllabusSubtopicDao {
 interface PracticeAttemptDao {
     @Query("SELECT * FROM practice_attempts ORDER BY timestampMillis DESC")
     fun observeAllAttempts(): Flow<List<PracticeAttemptEntity>>
+
+    @Query("SELECT * FROM practice_attempts ORDER BY timestampMillis DESC")
+    suspend fun getAllAttemptsSnapshot(): List<PracticeAttemptEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttempt(attempt: PracticeAttemptEntity)
@@ -122,8 +150,17 @@ interface MockTestResultDao {
     @Query("SELECT * FROM mock_test_results ORDER BY timestampMillis DESC")
     fun observeAllResults(): Flow<List<MockTestResultEntity>>
 
+    @Query("SELECT * FROM mock_test_results ORDER BY timestampMillis DESC")
+    suspend fun getAllResultsSnapshot(): List<MockTestResultEntity>
+
+    @Query("SELECT COUNT(*) FROM mock_test_results WHERE attemptKey = :attemptKey AND attemptKey != ''")
+    suspend fun countByAttemptKey(attemptKey: String): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertResult(result: MockTestResultEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertResults(results: List<MockTestResultEntity>)
 
     @Query("DELETE FROM mock_test_results")
     suspend fun clearAllResults()
@@ -166,8 +203,14 @@ interface StudySessionLogDao {
     @Query("SELECT * FROM study_session_logs ORDER BY epochDay DESC, timestampMillis DESC")
     fun observeAllLogs(): Flow<List<StudySessionLogEntity>>
 
+    @Query("SELECT * FROM study_session_logs ORDER BY epochDay DESC, timestampMillis DESC")
+    suspend fun getAllLogsSnapshot(): List<StudySessionLogEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertLog(log: StudySessionLogEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLogs(logs: List<StudySessionLogEntity>)
 
     @Query("DELETE FROM study_session_logs WHERE referenceId = :referenceId AND source = :source")
     suspend fun deleteByReference(referenceId: String, source: String)
@@ -181,11 +224,17 @@ interface MistakeNoteDao {
     @Query("SELECT * FROM mistake_notebook ORDER BY isResolved ASC, wrongCount DESC, lastMistakeMillis DESC")
     fun observeAllMistakes(): Flow<List<MistakeNoteEntity>>
 
+    @Query("SELECT * FROM mistake_notebook ORDER BY isResolved ASC, wrongCount DESC, lastMistakeMillis DESC")
+    suspend fun getAllMistakesSnapshot(): List<MistakeNoteEntity>
+
     @Query("SELECT * FROM mistake_notebook WHERE questionId = :questionId LIMIT 1")
     suspend fun getByQuestionId(questionId: String): MistakeNoteEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(mistake: MistakeNoteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(mistakes: List<MistakeNoteEntity>)
 
     @Query("UPDATE mistake_notebook SET personalNote = :note WHERE questionId = :questionId")
     suspend fun updatePersonalNote(questionId: String, note: String)

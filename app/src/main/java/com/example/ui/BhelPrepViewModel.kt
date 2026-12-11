@@ -1,15 +1,18 @@
 package com.example.ui
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BhelRepository
 import com.example.data.analytics.PerformanceAnalyticsEngine
 import com.example.data.analytics.PerformanceAnalyticsSnapshot
+import com.example.data.backup.BackupRestoreManager
+import com.example.data.backup.MockSubmissionGuard
+import com.example.data.cloud.CloudSyncRepository
+import com.example.data.cloud.CloudSyncStatus
+import com.example.data.cloud.NetworkMonitor
+import com.example.data.cloud.friendlyCloudErrorMessage
 import com.example.data.exam.ExamScoreReport
 import com.example.data.exam.ExamScoringEngine
-import com.example.data.local.BhelDatabase
-import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.BhelSubjects
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestBlueprint
@@ -27,6 +30,7 @@ import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,10 +41,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -67,6 +74,7 @@ data class ActiveFocusTimer(
 )
 
 data class ActiveMockSession(
+    val attemptKey: String = "attempt_${UUID.randomUUID().toString().replace("-", "").take(20)}",
     val blueprint: MockTestBlueprint,
     val questions: List<PracticeQuestion>,
     val currentIndex: Int = 0,
@@ -75,9 +83,23 @@ data class ActiveMockSession(
     val questionTimesSeconds: Map<String, Int> = emptyMap(),
     val remainingSeconds: Int,
     val totalSeconds: Int,
+    val isSubmitting: Boolean = false,
     val isSubmitted: Boolean = false,
     val lastResult: MockTestResultEntity? = null,
     val scoreReport: ExamScoreReport? = null
+)
+
+data class SyncUiState(
+    val userId: String = "",
+    val accountDisplayName: String = "",
+    val accountEmail: String = "",
+    val isOnline: Boolean = true,
+    val syncStatus: CloudSyncStatus = CloudSyncStatus.IDLE,
+    val lastSyncedMillis: Long = 0L,
+    val pendingLocalChanges: Boolean = false,
+    val isBackupBusy: Boolean = false,
+    val errorMessage: String? = null,
+    val snackbarMessage: String? = null
 )
 
 data class ActiveMistakeRetestSession(
@@ -149,12 +171,31 @@ private data class AnalyticsLocalData(
     val mistakes: List<MistakeNoteEntity>
 )
 
-class BhelPrepViewModel(application: Application) : AndroidViewModel(application) {
+class BhelPrepViewModel(
+    private val repository: BhelRepository,
+    private val cloudSyncRepository: CloudSyncRepository,
+    private val networkMonitor: NetworkMonitor,
+    private val currentUserId: String,
+    private val userDisplayName: String? = null,
+    private val userEmail: String? = null,
+    private val userPhotoUrl: String? = null
+) : ViewModel() {
 
-    private val repository = BhelRepository(
-        database = BhelDatabase.getInstance(application),
-        prefsRepo = UserPreferencesRepository(application)
+    private val syncMutex = Mutex()
+    private val mockSubmissionGuard = MockSubmissionGuard()
+    private var debouncedSyncJob: Job? = null
+    private var hasCompletedInitialSync = false
+
+    private val _syncUiState = MutableStateFlow(
+        SyncUiState(
+            userId = currentUserId,
+            accountDisplayName = userDisplayName?.takeIf { it.isNotBlank() } ?: "Student Account",
+            accountEmail = userEmail.orEmpty(),
+            isOnline = networkMonitor.isCurrentlyOnline(),
+            syncStatus = if (networkMonitor.isCurrentlyOnline()) CloudSyncStatus.IDLE else CloudSyncStatus.OFFLINE
+        )
     )
+    val syncUiState: StateFlow<SyncUiState> = _syncUiState.asStateFlow()
 
     private val _activeHomeTab = MutableStateFlow(HomeWorkspaceTab.DASHBOARD)
     val activeHomeTab: StateFlow<HomeWorkspaceTab> = _activeHomeTab.asStateFlow()
@@ -196,8 +237,230 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
 
     init {
         viewModelScope.launch {
-            repository.ensureSeeded(currentEpochDay())
+            try {
+                repository.ensureSeeded(currentEpochDay())
+                val snapshot = repository.getLocalSnapshotForCloud()
+                if (!userDisplayName.isNullOrBlank() && snapshot.preferences.candidateName == "BHEL Aspirant") {
+                    repository.setCandidateName(userDisplayName)
+                }
+                _syncUiState.update {
+                    it.copy(lastSyncedMillis = snapshot.preferences.lastSyncedEpochMillis)
+                }
+                if (networkMonitor.isCurrentlyOnline()) {
+                    syncWithCloud(showSnackbarOnSuccess = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _syncUiState.update {
+                    it.copy(errorMessage = "Initialization issue: ${e.localizedMessage ?: "retry shortly"}")
+                }
+            }
         }
+
+        // Observe connectivity to auto-sync safely when internet returns
+        viewModelScope.launch {
+            var previouslyOnline = networkMonitor.isCurrentlyOnline()
+            networkMonitor.isOnlineFlow.collect { online ->
+                _syncUiState.update { state ->
+                    state.copy(
+                        isOnline = online,
+                        syncStatus = when {
+                            !online -> CloudSyncStatus.OFFLINE
+                            state.syncStatus == CloudSyncStatus.OFFLINE -> CloudSyncStatus.IDLE
+                            else -> state.syncStatus
+                        },
+                        errorMessage = if (online && state.errorMessage?.contains("Internet unavailable") == true) {
+                            null
+                        } else state.errorMessage
+                    )
+                }
+                if (online && (!previouslyOnline || !hasCompletedInitialSync || _syncUiState.value.pendingLocalChanges)) {
+                    syncWithCloud(showSnackbarOnSuccess = false)
+                }
+                previouslyOnline = online
+            }
+        }
+    }
+
+    private fun markLocalChangeForCloudSync() {
+        _syncUiState.update {
+            it.copy(
+                pendingLocalChanges = true,
+                syncStatus = if (!it.isOnline) CloudSyncStatus.OFFLINE else it.syncStatus
+            )
+        }
+        if (!_syncUiState.value.isOnline) return
+        debouncedSyncJob?.cancel()
+        debouncedSyncJob = viewModelScope.launch {
+            delay(3500L)
+            syncWithCloud(showSnackbarOnSuccess = false)
+        }
+    }
+
+    fun syncWithCloud(showSnackbarOnSuccess: Boolean = true) {
+        if (currentUserId.isBlank()) return
+        if (!networkMonitor.isCurrentlyOnline()) {
+            _syncUiState.update {
+                it.copy(
+                    isOnline = false,
+                    syncStatus = CloudSyncStatus.OFFLINE,
+                    snackbarMessage = if (showSnackbarOnSuccess) {
+                        "You are offline. All progress is safely stored on this device and will sync automatically when online."
+                    } else it.snackbarMessage
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            syncMutex.withLock {
+                _syncUiState.update {
+                    it.copy(
+                        syncStatus = CloudSyncStatus.SYNCING,
+                        errorMessage = null
+                    )
+                }
+                try {
+                    val pullResult = cloudSyncRepository.pullFullSnapshot(currentUserId)
+                    val cloudSnapshot = pullResult.getOrElse { error ->
+                        _syncUiState.update {
+                            it.copy(
+                                syncStatus = CloudSyncStatus.ERROR,
+                                errorMessage = friendlyCloudErrorMessage(error)
+                            )
+                        }
+                        return@withLock
+                    }
+
+                    val mergedCount = repository.mergeCloudSnapshot(cloudSnapshot)
+                    val localSnapshot = repository.getLocalSnapshotForCloud()
+
+                    val pushResult = cloudSyncRepository.pushLocalSnapshot(
+                        userId = currentUserId,
+                        email = userEmail,
+                        photoUrl = userPhotoUrl,
+                        preferences = localSnapshot.preferences,
+                        subtopics = localSnapshot.subtopics,
+                        plannerTasks = localSnapshot.plannerTasks,
+                        mockResults = localSnapshot.mockResults,
+                        mistakeNotes = localSnapshot.mistakeNotes,
+                        studyLogs = localSnapshot.studyLogs,
+                        existingCloud = cloudSnapshot
+                    )
+                    val uploadedCount = pushResult.getOrElse { error ->
+                        _syncUiState.update {
+                            it.copy(
+                                syncStatus = CloudSyncStatus.ERROR,
+                                errorMessage = friendlyCloudErrorMessage(error)
+                            )
+                        }
+                        return@withLock
+                    }
+
+                    val syncedAt = System.currentTimeMillis()
+                    repository.setLastSyncedEpochMillis(syncedAt)
+                    hasCompletedInitialSync = true
+
+                    _syncUiState.update {
+                        it.copy(
+                            syncStatus = CloudSyncStatus.SYNCED,
+                            lastSyncedMillis = syncedAt,
+                            pendingLocalChanges = false,
+                            errorMessage = null,
+                            snackbarMessage = if (showSnackbarOnSuccess) {
+                                "Cloud sync complete ($uploadedCount updated, $mergedCount merged)."
+                            } else it.snackbarMessage
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _syncUiState.update {
+                        it.copy(
+                            syncStatus = CloudSyncStatus.ERROR,
+                            errorMessage = friendlyCloudErrorMessage(e)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun exportBackupJson(): Result<String> {
+        _syncUiState.update { it.copy(isBackupBusy = true, errorMessage = null) }
+        return try {
+            val payload = repository.exportBackupPayload()
+            val json = BackupRestoreManager.serializeToJson(payload)
+            _syncUiState.update {
+                it.copy(
+                    isBackupBusy = false,
+                    snackbarMessage = "Backup ready (${payload.subtopicProgress.count { s -> s.isCompleted }} subtopics, ${payload.mockTestResults.size} mock tests)."
+                )
+            }
+            Result.success(json)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = "Backup export failed: ${e.localizedMessage ?: "unknown error"}"
+            _syncUiState.update { it.copy(isBackupBusy = false, errorMessage = msg) }
+            Result.failure(e)
+        }
+    }
+
+    fun restoreBackupJson(rawJson: String) {
+        viewModelScope.launch {
+            _syncUiState.update { it.copy(isBackupBusy = true, errorMessage = null) }
+            val parsed = BackupRestoreManager.deserializeFromJson(rawJson)
+            parsed.onSuccess { payload ->
+                try {
+                    repository.restoreBackupPayload(payload, currentEpochDay())
+                    _selectedPlannerDay.value = 1
+                    _syncUiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            pendingLocalChanges = true,
+                            snackbarMessage = "Backup restored (${payload.subtopicProgress.count { s -> s.isCompleted }} completed subtopics, ${payload.mockTestResults.size} mocks)."
+                        )
+                    }
+                    markLocalChangeForCloudSync()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _syncUiState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            errorMessage = "Restore failed safely: ${e.localizedMessage ?: "could not apply backup"}"
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _syncUiState.update {
+                    it.copy(
+                        isBackupBusy = false,
+                        errorMessage = err.message ?: "Invalid backup JSON file."
+                    )
+                }
+            }
+        }
+    }
+
+    fun showTransientMessage(message: String) {
+        _syncUiState.update { it.copy(snackbarMessage = message) }
+    }
+
+    fun dismissSnackbar() {
+        _syncUiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    fun dismissError() {
+        _syncUiState.update { it.copy(errorMessage = null) }
+    }
+
+    suspend fun prepareForSignOut() {
+        debouncedSyncJob?.cancel()
+        focusTimerJob?.cancel()
+        mockTimerJob?.cancel()
     }
 
     private val baseDataFlow = combine(
@@ -414,6 +677,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 dayKey = currentDayKey(),
                 epochDay = currentEpochDay()
             )
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -421,6 +685,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val studyDay = uiState.value.currentStudyDay
         viewModelScope.launch {
             repository.recordPlannerTaskScore(task, correct, total, studyDay)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -428,12 +693,14 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val next = task.revisionStatusEnum.nextCycle()
         viewModelScope.launch {
             repository.setPlannerTaskRevisionStatus(task, next)
+            markLocalChangeForCloudSync()
         }
     }
 
     fun setPlannerTaskRevisionStatus(task: PlannerTaskEntity, status: PlannerRevisionStatus) {
         viewModelScope.launch {
             repository.setPlannerTaskRevisionStatus(task, status)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -441,6 +708,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
             repository.updateDailyStudyTimeAndRebalance(minutes, currentDay)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -449,6 +717,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.rescheduleMissedDays(currentDay)
             _selectedPlannerDay.value = currentDay
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -457,6 +726,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.shiftSelectedDayForward(day)
             _selectedPlannerDay.value = day + 1
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -464,6 +734,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
             repository.syncAllWeakTopicRevisions(currentDay)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -563,6 +834,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                         epochDay = currentEpochDay(),
                         source = "FOCUS_TIMER"
                     )
+                    markLocalChangeForCloudSync()
                 }
             }
         }
@@ -577,6 +849,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 val task = uiState.value.plannerTasks.firstOrNull { it.id == current.taskId }
                 if (task != null && !task.isCompleted) {
                     repository.togglePlannerTaskCompleted(task, currentDayKey(), currentEpochDay())
+                    markLocalChangeForCloudSync()
                 }
             } else if (current.blockId > 0) {
                 val block = uiState.value.studyBlocks.firstOrNull { it.id == current.blockId }
@@ -585,6 +858,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     repository.toggleStudyBlockById(current.blockId, true)
                 }
+                markLocalChangeForCloudSync()
             }
         }
     }
@@ -654,12 +928,21 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     fun toggleSubtopicCompleted(subtopic: SyllabusSubtopicEntity) {
         viewModelScope.launch {
             repository.toggleSubtopicCompleted(subtopic)
+            markLocalChangeForCloudSync()
         }
     }
 
     fun toggleSubtopicRevisionDue(subtopic: SyllabusSubtopicEntity) {
         viewModelScope.launch {
             repository.setSubtopicRevisionDue(subtopic, !subtopic.needsRevision)
+            markLocalChangeForCloudSync()
+        }
+    }
+
+    fun markSubtopicRevised(subtopic: SyllabusSubtopicEntity) {
+        viewModelScope.launch {
+            repository.markSubtopicRevised(subtopic)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -667,18 +950,21 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
             repository.setSubtopicWeak(subtopic, !subtopic.isWeak, currentDay)
+            markLocalChangeForCloudSync()
         }
     }
 
     fun toggleSubtopicBookmark(subtopic: SyllabusSubtopicEntity) {
         viewModelScope.launch {
             repository.setSubtopicBookmarked(subtopic, !subtopic.isBookmarked)
+            markLocalChangeForCloudSync()
         }
     }
 
     fun saveSubtopicNotes(subtopicId: String, notes: String) {
         viewModelScope.launch {
             repository.saveSubtopicNotes(subtopicId, notes)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -686,12 +972,14 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val markDone = topic.progressPercent < 100
             repository.toggleWholeTopicCompleted(topic.id, markDone)
+            markLocalChangeForCloudSync()
         }
     }
 
     fun updateTopicProgress(topicId: String, progressPercent: Int) {
         viewModelScope.launch {
             repository.updateTopicProgress(topicId, progressPercent)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -699,12 +987,14 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
             repository.setTopicWeakFlag(topicId, isWeak, currentDay)
+            markLocalChangeForCloudSync()
         }
     }
 
     fun toggleTopicRevision(topicId: String, needsRevision: Boolean) {
         viewModelScope.launch {
             repository.setTopicRevisionFlag(topicId, needsRevision)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -729,6 +1019,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 source = "PRACTICE",
                 currentStudyDay = currentDay
             )
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -743,12 +1034,14 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 epochDay = currentEpochDay(),
                 source = "MANUAL_LOG"
             )
+            markLocalChangeForCloudSync()
         }
     }
 
     fun saveMistakePersonalNote(questionId: String, note: String) {
         viewModelScope.launch {
             repository.saveMistakePersonalNote(questionId, note)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -757,6 +1050,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.setTopicRevisionFlag(topicId, true)
             repository.ensureAutoWeakRevisionForTopic(topicId = topicId, targetDay = currentDay)
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -808,6 +1102,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 source = "MISTAKE_RETEST",
                 currentStudyDay = currentDay
             )
+            markLocalChangeForCloudSync()
         }
     }
 
@@ -836,10 +1131,12 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     // Mock Test Simulator actions
     fun startMockTest(blueprint: MockTestBlueprint) {
         mockTimerJob?.cancel()
+        mockSubmissionGuard.resetSession()
         _reviewingSavedMock.value = null
         val selectedQuestions = ExamScoringEngine.buildExamPaper(blueprint, repository.allQuestions)
         val totalSec = blueprint.durationMinutes * 60
         _activeMock.value = ActiveMockSession(
+            attemptKey = "attempt_${UUID.randomUUID().toString().replace("-", "").take(20)}",
             blueprint = blueprint,
             questions = selectedQuestions,
             currentIndex = 0,
@@ -848,6 +1145,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             questionTimesSeconds = emptyMap(),
             remainingSeconds = totalSec,
             totalSeconds = totalSec,
+            isSubmitting = false,
             isSubmitted = false,
             lastResult = null,
             scoreReport = null
@@ -861,12 +1159,12 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             while (true) {
                 delay(1000L)
                 val session = _activeMock.value ?: break
-                if (session.isSubmitted) break
+                if (session.isSubmitted || session.isSubmitting) break
                 val currentQId = session.questions.getOrNull(session.currentIndex)?.id
                 if (session.remainingSeconds <= 1) {
                     if (currentQId != null) {
                         _activeMock.update { s ->
-                            if (s == null) null else s.copy(
+                            if (s == null || s.isSubmitted || s.isSubmitting) s else s.copy(
                                 questionTimesSeconds = s.questionTimesSeconds + (currentQId to ((s.questionTimesSeconds[currentQId] ?: 0) + 1))
                             )
                         }
@@ -875,7 +1173,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                     break
                 } else {
                     _activeMock.update { s ->
-                        if (s == null) null else {
+                        if (s == null || s.isSubmitted || s.isSubmitting) s else {
                             val updatedTimes = if (currentQId != null) {
                                 s.questionTimesSeconds + (currentQId to ((s.questionTimesSeconds[currentQId] ?: 0) + 1))
                             } else s.questionTimesSeconds
@@ -892,21 +1190,21 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
 
     fun selectMockAnswer(questionId: String, optionIndex: Int) {
         _activeMock.update { session ->
-            if (session == null || session.isSubmitted) return@update session
+            if (session == null || session.isSubmitted || session.isSubmitting) return@update session
             session.copy(answers = session.answers + (questionId to optionIndex))
         }
     }
 
     fun clearMockAnswer(questionId: String) {
         _activeMock.update { session ->
-            if (session == null || session.isSubmitted) return@update session
+            if (session == null || session.isSubmitted || session.isSubmitting) return@update session
             session.copy(answers = session.answers - questionId)
         }
     }
 
     fun toggleMockReviewFlag(questionId: String) {
         _activeMock.update { session ->
-            if (session == null || session.isSubmitted) return@update session
+            if (session == null || session.isSubmitted || session.isSubmitting) return@update session
             val next = if (questionId in session.markedForReview) {
                 session.markedForReview - questionId
             } else {
@@ -925,8 +1223,12 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
 
     fun submitMockTest(autoSubmitted: Boolean = false) {
         val session = _activeMock.value ?: return
-        if (session.isSubmitted) return
+        if (session.isSubmitted || session.isSubmitting) return
+        // Atomic lock prevents rapid double-taps or timer auto-submit + manual tap race
+        if (!mockSubmissionGuard.tryAcquire(session.attemptKey)) return
+
         mockTimerJob?.cancel()
+        _activeMock.update { it?.copy(isSubmitting = true) }
 
         val report = ExamScoringEngine.evaluate(
             questions = session.questions,
@@ -941,6 +1243,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         }
 
         val result = MockTestResultEntity(
+            attemptKey = session.attemptKey,
             testId = session.blueprint.id,
             testTitle = session.blueprint.title,
             totalQuestions = report.totalQuestions,
@@ -961,6 +1264,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
 
         _activeMock.value = session.copy(
             remainingSeconds = if (autoSubmitted) 0 else session.remainingSeconds,
+            isSubmitting = false,
             isSubmitted = true,
             lastResult = result,
             scoreReport = report
@@ -969,20 +1273,28 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val currentDay = uiState.value.currentStudyDay
         val todayEpoch = currentEpochDay()
         viewModelScope.launch {
-            repository.saveMockTestResult(
-                result = result,
-                questions = session.questions,
-                answers = session.answers,
-                questionTimesSeconds = session.questionTimesSeconds,
-                wrongTopicIds = report.wrongTopicIds,
-                epochDay = todayEpoch,
-                currentStudyDay = currentDay
-            )
+            try {
+                val persisted = repository.saveMockTestResult(
+                    result = result,
+                    questions = session.questions,
+                    answers = session.answers,
+                    questionTimesSeconds = session.questionTimesSeconds,
+                    wrongTopicIds = report.wrongTopicIds,
+                    epochDay = todayEpoch,
+                    currentStudyDay = currentDay
+                )
+                if (persisted) {
+                    markLocalChangeForCloudSync()
+                }
+            } finally {
+                mockSubmissionGuard.releaseInFlight()
+            }
         }
     }
 
     fun exitMockSession() {
         mockTimerJob?.cancel()
+        mockSubmissionGuard.resetSession()
         _activeMock.value = null
     }
 
@@ -996,7 +1308,10 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
 
     // Preferences & Profile actions
     fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { repository.setThemeMode(mode) }
+        viewModelScope.launch {
+            repository.setThemeMode(mode)
+            markLocalChangeForCloudSync()
+        }
     }
 
     fun toggleQuickTheme(currentlyDark: Boolean) {
@@ -1004,19 +1319,28 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateCandidateName(name: String) {
-        viewModelScope.launch { repository.setCandidateName(name) }
+        viewModelScope.launch {
+            repository.setCandidateName(name)
+            markLocalChangeForCloudSync()
+        }
     }
 
     fun shiftExamDateDays(deltaDays: Int) {
         val currentTarget = uiState.value.preferences.targetExamEpochDay
         val minTarget = currentEpochDay() + 1L
         val next = (currentTarget + deltaDays).coerceAtLeast(minTarget)
-        viewModelScope.launch { repository.setTargetExamEpochDay(next) }
+        viewModelScope.launch {
+            repository.setTargetExamEpochDay(next)
+            markLocalChangeForCloudSync()
+        }
     }
 
     fun setExamPresetDaysFromToday(daysAhead: Int) {
         val next = currentEpochDay() + daysAhead.coerceAtLeast(7)
-        viewModelScope.launch { repository.setTargetExamEpochDay(next) }
+        viewModelScope.launch {
+            repository.setTargetExamEpochDay(next)
+            markLocalChangeForCloudSync()
+        }
     }
 
     fun updateDailyTargetHours(hours: Int) {
@@ -1027,6 +1351,8 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.resetAllUserProgress(currentEpochDay())
             _selectedPlannerDay.value = 1
+            showTransientMessage("Local study progress has been reset.")
+            markLocalChangeForCloudSync()
         }
     }
 

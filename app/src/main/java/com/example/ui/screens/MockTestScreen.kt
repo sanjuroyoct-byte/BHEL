@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -399,9 +401,11 @@ private fun MockBlueprintCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(12.dp))
-        Row(
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             MetricPillBadge(
                 label = "${blueprint.questionCount} Qs",
@@ -519,7 +523,7 @@ private fun MockHistoryRowCard(
                 onClick = onOpenReview,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier
-                    .height(40.dp)
+                    .height(48.dp)
                     .testTag("review_saved_mock_${result.id}")
             ) {
                 Icon(
@@ -629,7 +633,7 @@ private fun ActiveMockExamView(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(48.dp)
                                 .testTag("mock_open_palette_button")
                         ) {
                             Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -642,7 +646,7 @@ private fun ActiveMockExamView(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp)
+                                .height(48.dp)
                                 .testTag("mock_submit_button")
                         ) {
                             Text("Submit Exam", style = MaterialTheme.typography.labelMedium)
@@ -909,9 +913,10 @@ private fun ActiveMockExamView(
                         showSubmitDialog = false
                         onSubmitMock()
                     },
+                    enabled = !session.isSubmitting && !session.isSubmitted,
                     modifier = Modifier.testTag("confirm_mock_submit_button")
                 ) {
-                    Text("Submit Now")
+                    Text(if (session.isSubmitting) "Submitting..." else "Submit Now")
                 }
             },
             dismissButton = {

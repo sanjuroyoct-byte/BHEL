@@ -851,7 +851,7 @@ fun PlannerTaskCard(
                 colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(48.dp)
                     .testTag("planner_task_learn_${task.id}")
             ) {
                 Icon(Icons.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -862,7 +862,7 @@ fun PlannerTaskCard(
                 onClick = onOpenPractice,
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(48.dp)
                     .testTag("planner_task_practice_${task.id}")
             ) {
                 Icon(

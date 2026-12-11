@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -402,9 +404,11 @@ fun AnalyticsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(12.dp))
-                            Row(
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 MetricPillBadge(
                                     label = "Active: ${analytics.activeMistakeCount}",
@@ -618,8 +622,10 @@ private fun SubjectMarksCard(metrics: List<SubjectPerformanceMetric>) {
                         Text(
                             text = shortSubjectLabel(m.subject) + " (${m.officialQuestionQuota}Q exam weight)",
                             style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = if (m.hasData) {
                                 String.format(Locale.US, "%.2f marks · %d%%", m.netMarks, m.accuracyPercent ?: 0)
@@ -781,21 +787,21 @@ private fun RevisionRecommendationCard(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(48.dp)
             ) {
                 Icon(Icons.Outlined.AutoStories, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Revise Now")
+                Text("Revise Now", maxLines = 1)
             }
             OutlinedButton(
                 onClick = onSchedule,
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .height(48.dp)
             ) {
                 Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Add to Plan")
+                Text("Add to Plan", maxLines = 1)
             }
         }
     }
@@ -849,20 +855,20 @@ private fun WeakAreaCard(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(48.dp)
             ) {
-                Text("Learn", style = MaterialTheme.typography.labelMedium)
+                Text("Learn", style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
             OutlinedButton(
                 onClick = onPractice,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(48.dp)
             ) {
                 Icon(Icons.Outlined.Quiz, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Drill", style = MaterialTheme.typography.labelMedium)
+                Text("Drill", style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
             Button(
                 onClick = onAddToPlanner,
@@ -870,9 +876,9 @@ private fun WeakAreaCard(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(48.dp)
             ) {
-                Text("Plan Rev.", style = MaterialTheme.typography.labelMedium)
+                Text("Plan Rev.", style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }
@@ -940,13 +946,15 @@ private fun MistakeNotebookCard(
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(8.dp))
+        val wrongLetter = ('A' + entry.note.lastWrongOptionIndex.coerceIn(0, 3))
+        val correctLetter = ('A' + q.correctIndex.coerceIn(0, 3))
         Text(
-            text = "Last Wrong Answer: ${('A' + entry.note.lastWrongOptionIndex)}. $wrongOptionText",
+            text = "Last Wrong Answer: $wrongLetter. $wrongOptionText",
             style = MaterialTheme.typography.bodySmall,
             color = ext.danger
         )
         Text(
-            text = "Correct Answer: ${('A' + q.correctIndex)}. $correctOptionText",
+            text = "Correct Answer: $correctLetter. $correctOptionText",
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = ext.success
         )
@@ -989,23 +997,23 @@ private fun MistakeNotebookCard(
                 onClick = onEditNote,
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .height(48.dp)
             ) {
                 Icon(Icons.Filled.EditNote, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(if (entry.note.personalNote.isBlank()) "Add Note" else "Edit Note")
+                Text(if (entry.note.personalNote.isBlank()) "Add Note" else "Edit Note", maxLines = 1)
             }
             Button(
                 onClick = onRetestSingle,
                 colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .height(48.dp)
                     .testTag("retest_single_${q.id}")
             ) {
                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Retest Now")
+                Text("Retest Now", maxLines = 1)
             }
         }
     }

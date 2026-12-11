@@ -88,6 +88,7 @@ fun LearnScreen(
     onToggleSubtopicCompleted: (SyllabusSubtopicEntity) -> Unit,
     onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit,
     onToggleSubtopicRevisionDue: (SyllabusSubtopicEntity) -> Unit,
+    onMarkSubtopicRevised: (SyllabusSubtopicEntity) -> Unit,
     onToggleSubtopicWeak: (SyllabusSubtopicEntity) -> Unit,
     onSaveSubtopicNotes: (String, String) -> Unit,
     onPracticeSubject: (String) -> Unit,
@@ -191,14 +192,7 @@ fun LearnScreen(
                 LearnWorkspaceSection.REVISION -> RevisionHubSection(
                     uiState = uiState,
                     onOpenSubtopic = onSelectSubtopic,
-                    onMarkSubtopicRevised = { sub ->
-                        if (sub.needsRevision) {
-                            onToggleSubtopicRevisionDue(sub)
-                        }
-                        if (!sub.isCompleted) {
-                            onToggleSubtopicCompleted(sub)
-                        }
-                    },
+                    onMarkSubtopicRevised = onMarkSubtopicRevised,
                     onPracticeSubject = onPracticeSubject
                 )
             }

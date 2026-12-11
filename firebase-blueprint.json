@@ -1,0 +1,498 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "Student Profile & Preferences",
+      "description": "Authenticated BHEL ST 2027 student profile, target exam date, daily study goal, theme preference, and sync metadata.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the student owner."
+        },
+        "candidateName": {
+          "type": "string",
+          "description": "Display name shown on the student profile (1-80 chars)."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Optional Google account email (owner-only PII)."
+        },
+        "photoUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "Optional Google profile photo URL."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["light", "dark", "system"],
+          "description": "Selected appearance mode."
+        },
+        "targetExamEpochDay": {
+          "type": "integer",
+          "description": "UTC epoch day for target BHEL ST 2027 examination."
+        },
+        "dailyTargetMinutes": {
+          "type": "integer",
+          "description": "Daily study goal in minutes (120 to 720)."
+        },
+        "lastTopicId": {
+          "type": "string",
+          "description": "Most recently studied syllabus topic ID."
+        },
+        "plannerStartEpochDay": {
+          "type": "integer",
+          "description": "UTC epoch day when the study timetable started."
+        },
+        "lastSyncedEpochMillis": {
+          "type": "integer",
+          "description": "Client epoch milliseconds of the most recent sync."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "candidateName",
+        "themeMode",
+        "targetExamEpochDay",
+        "dailyTargetMinutes",
+        "lastTopicId",
+        "plannerStartEpochDay",
+        "lastSyncedEpochMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SubtopicProgress": {
+      "title": "Syllabus Subtopic Progress",
+      "description": "Completion, revision-due, weak flag, bookmark, and personal notes for a single BHEL syllabus subtopic.",
+      "type": "object",
+      "properties": {
+        "topicId": {
+          "type": "string",
+          "description": "Parent syllabus topic ID."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the student manually checked this subtopic completed."
+        },
+        "needsRevision": {
+          "type": "boolean",
+          "description": "Whether revision is due for this subtopic."
+        },
+        "weak": {
+          "type": "boolean",
+          "description": "Whether this subtopic is flagged as weak."
+        },
+        "bookmarked": {
+          "type": "boolean",
+          "description": "Whether the student bookmarked this lesson."
+        },
+        "personalNotes": {
+          "type": "string",
+          "description": "Student-authored revision notes (0-4000 chars)."
+        },
+        "clientUpdatedAt": {
+          "type": "integer",
+          "description": "Client epoch millis of latest local change for conflict-safe merge."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "topicId",
+        "completed",
+        "needsRevision",
+        "weak",
+        "bookmarked",
+        "personalNotes",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlannerTaskSync": {
+      "title": "Study Planner Task State",
+      "description": "Synchronized day-wise study planner task completion, score, and revision status.",
+      "type": "object",
+      "properties": {
+        "dayNumber": {
+          "type": "integer",
+          "description": "1-based timetable day number."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display order within the day."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Main BHEL subject name."
+        },
+        "topicId": {
+          "type": "string",
+          "description": "Syllabus topic ID."
+        },
+        "topicTitle": {
+          "type": "string",
+          "description": "Syllabus topic title."
+        },
+        "subtopicId": {
+          "type": "string",
+          "description": "Syllabus subtopic ID."
+        },
+        "subtopicTitle": {
+          "type": "string",
+          "description": "Syllabus subtopic title."
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Planned study minutes."
+        },
+        "taskType": {
+          "type": "string",
+          "enum": ["CORE_STUDY", "SPACED_REVISION", "WEAK_REVISION", "WEEKLY_TEST"],
+          "description": "Planner task category."
+        },
+        "spacedLabel": {
+          "type": "string",
+          "description": "Optional spaced revision tag."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Manual completion status."
+        },
+        "testScoreCorrect": {
+          "type": "integer",
+          "description": "Optional recorded MCQ correct count."
+        },
+        "testScoreTotal": {
+          "type": "integer",
+          "description": "Optional recorded MCQ total count."
+        },
+        "revisionStatus": {
+          "type": "string",
+          "enum": ["NOT_STARTED", "FIRST_PASS", "SPACED_DUE", "WEAK_REVISION", "REVISED"],
+          "description": "Revision lifecycle status."
+        },
+        "rescheduled": {
+          "type": "boolean",
+          "description": "Whether the task was moved during missed-day rescheduling."
+        },
+        "clientUpdatedAt": {
+          "type": "integer",
+          "description": "Client epoch millis of latest change."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "dayNumber",
+        "sortOrder",
+        "subject",
+        "topicId",
+        "topicTitle",
+        "subtopicId",
+        "subtopicTitle",
+        "durationMinutes",
+        "taskType",
+        "spacedLabel",
+        "completed",
+        "revisionStatus",
+        "rescheduled",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MockTestResultSync": {
+      "title": "Submitted Mock Test Result",
+      "description": "Immutable submitted BHEL CBT mock exam result keyed by unique attempt ID to prevent duplicate submissions.",
+      "type": "object",
+      "properties": {
+        "testId": {
+          "type": "string",
+          "description": "Mock blueprint ID."
+        },
+        "testTitle": {
+          "type": "string",
+          "description": "Mock test title."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Total questions in test."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Number of correct answers."
+        },
+        "wrongCount": {
+          "type": "integer",
+          "description": "Number of incorrect answers."
+        },
+        "unattemptedCount": {
+          "type": "integer",
+          "description": "Number of unanswered questions."
+        },
+        "netScore": {
+          "type": "number",
+          "description": "Net marks after +1/-0.25 calculation."
+        },
+        "maxScore": {
+          "type": "number",
+          "description": "Maximum possible marks."
+        },
+        "negativeMarksDeducted": {
+          "type": "number",
+          "description": "Total negative marks deducted."
+        },
+        "accuracyPercent": {
+          "type": "integer",
+          "description": "Accuracy percentage (0-100)."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Elapsed exam duration in seconds."
+        },
+        "dayKey": {
+          "type": "string",
+          "description": "Submission date in YYYY-MM-DD format."
+        },
+        "clientTimestampMillis": {
+          "type": "integer",
+          "description": "Client submission timestamp in epoch millis."
+        },
+        "questionIdsSerialized": {
+          "type": "string",
+          "description": "Serialized question IDs for full answer review."
+        },
+        "answersSerialized": {
+          "type": "string",
+          "description": "Serialized user answers for review."
+        },
+        "markedForReviewSerialized": {
+          "type": "string",
+          "description": "Serialized review-flagged question IDs."
+        },
+        "autoSubmitted": {
+          "type": "boolean",
+          "description": "True if submitted automatically when timer reached zero."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "testId",
+        "testTitle",
+        "totalQuestions",
+        "correctCount",
+        "wrongCount",
+        "unattemptedCount",
+        "netScore",
+        "maxScore",
+        "negativeMarksDeducted",
+        "accuracyPercent",
+        "durationSeconds",
+        "dayKey",
+        "clientTimestampMillis",
+        "questionIdsSerialized",
+        "answersSerialized",
+        "markedForReviewSerialized",
+        "autoSubmitted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MistakeNoteSync": {
+      "title": "Mistake Notebook Entry",
+      "description": "Incorrect question record with repeated mistake counter, retest state, and student note.",
+      "type": "object",
+      "properties": {
+        "topicId": {
+          "type": "string",
+          "description": "Syllabus topic ID."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Main BHEL subject."
+        },
+        "wrongCount": {
+          "type": "integer",
+          "description": "Total incorrect attempts."
+        },
+        "retestCorrectCount": {
+          "type": "integer",
+          "description": "Total correct retest attempts."
+        },
+        "lastWrongOptionIndex": {
+          "type": "integer",
+          "description": "Last incorrect option chosen."
+        },
+        "resolved": {
+          "type": "boolean",
+          "description": "Whether resolved via retest."
+        },
+        "personalNote": {
+          "type": "string",
+          "description": "Student explanation or takeaway note."
+        },
+        "lastMistakeDayKey": {
+          "type": "string",
+          "description": "Date key of most recent mistake."
+        },
+        "lastMistakeMillis": {
+          "type": "integer",
+          "description": "Client epoch millis of latest mistake."
+        },
+        "lastRetestedMillis": {
+          "type": "integer",
+          "description": "Client epoch millis of latest retest."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "topicId",
+        "subject",
+        "wrongCount",
+        "retestCorrectCount",
+        "lastWrongOptionIndex",
+        "resolved",
+        "personalNote",
+        "lastMistakeDayKey",
+        "lastMistakeMillis",
+        "lastRetestedMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudySessionLogSync": {
+      "title": "Study Session Log",
+      "description": "Recorded daily study minutes from planner tasks, study blocks, focus timers, mocks, or manual logs.",
+      "type": "object",
+      "properties": {
+        "dayKey": {
+          "type": "string",
+          "description": "YYYY-MM-DD study date."
+        },
+        "epochDay": {
+          "type": "integer",
+          "description": "Local epoch day integer."
+        },
+        "minutesStudied": {
+          "type": "integer",
+          "description": "Minutes studied (1-720)."
+        },
+        "subject": {
+          "type": "string",
+          "description": "BHEL subject studied."
+        },
+        "topicId": {
+          "type": "string",
+          "description": "Optional topic ID."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["STUDY_BLOCK", "PLANNER_TASK", "MOCK_TEST", "FOCUS_TIMER", "MANUAL_LOG"],
+          "description": "Origin of the study session log."
+        },
+        "referenceId": {
+          "type": "string",
+          "description": "Source item reference ID."
+        },
+        "clientTimestampMillis": {
+          "type": "integer",
+          "description": "Client timestamp in epoch millis."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "dayKey",
+        "epochDay",
+        "minutesStudied",
+        "subject",
+        "topicId",
+        "source",
+        "referenceId",
+        "clientTimestampMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated student profile, exam target, and sync metadata."
+    },
+    "/users/{userId}/subtopic_progress/{subtopicId}": {
+      "schema": { "$ref": "#/entities/SubtopicProgress" },
+      "description": "Per-user BHEL syllabus subtopic progress, bookmarks, and notes."
+    },
+    "/users/{userId}/planner_progress/{taskId}": {
+      "schema": { "$ref": "#/entities/PlannerTaskSync" },
+      "description": "Per-user study planner task completion, scores, and revision status."
+    },
+    "/users/{userId}/mock_results/{attemptKey}": {
+      "schema": { "$ref": "#/entities/MockTestResultSync" },
+      "description": "Per-user immutable submitted mock examination results."
+    },
+    "/users/{userId}/mistake_notes/{questionId}": {
+      "schema": { "$ref": "#/entities/MistakeNoteSync" },
+      "description": "Per-user mistake notebook entries and retest progress."
+    },
+    "/users/{userId}/study_logs/{logKey}": {
+      "schema": { "$ref": "#/entities/StudySessionLogSync" },
+      "description": "Per-user daily study session hour logs."
+    }
+  }
+}

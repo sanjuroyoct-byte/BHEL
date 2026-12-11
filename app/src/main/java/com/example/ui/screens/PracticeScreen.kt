@@ -96,8 +96,7 @@ fun PracticeScreen(
     val filteredQuestions = remember(uiState.allQuestions, selectedSubject, weakOnly, weakTopicIds, selectedTopicId) {
         when {
             weakOnly || selectedSubject == "Weak Topics" -> {
-                val weakList = uiState.allQuestions.filter { it.topicId in weakTopicIds }
-                weakList.ifEmpty { uiState.allQuestions }
+                uiState.allQuestions.filter { it.topicId in weakTopicIds }
             }
             selectedSubject == "All" -> uiState.allQuestions
             selectedSubject == BhelSubjects.ELECTRICAL_ENGINEERING && selectedTopicId != null -> {
@@ -141,7 +140,7 @@ fun PracticeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Exam-Style Practice Drill",
                                 style = MaterialTheme.typography.titleMedium
@@ -157,6 +156,7 @@ fun PracticeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Spacer(modifier = Modifier.width(8.dp))
                         MetricPillBadge(
                             label = "Streak $sessionStreak",
                             containerColor = ext.tealSurface,
@@ -187,7 +187,7 @@ fun PracticeScreen(
                                         onSelectFilter(item, false)
                                     }
                                 },
-                                label = { Text(item) },
+                                label = { Text(shortSubjectLabel(item)) },
                                 modifier = Modifier.testTag("practice_chip_${item.lowercase().replace(" ", "_")}")
                             )
                         }
@@ -215,7 +215,41 @@ fun PracticeScreen(
                 }
             }
 
-            if (currentQuestion != null) {
+            if (filteredQuestions.isEmpty()) {
+                item(key = "practice_empty_state") {
+                    BhelCard {
+                        Text(
+                            text = if (weakOnly || selectedSubject == "Weak Topics") {
+                                "No Weak or Revision-Due Topics Yet"
+                            } else {
+                                "No Questions Match This Filter"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (weakOnly || selectedSubject == "Weak Topics") {
+                                "Topics where you answer incorrectly or flag for revision will automatically appear here for targeted practice."
+                            } else {
+                                "Switch back to All Questions to continue your exam-style practice drill."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(
+                            onClick = { onSelectFilter("All", false) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("practice_empty_show_all_button")
+                        ) {
+                            Text("Practice All Questions")
+                        }
+                    }
+                }
+            } else if (currentQuestion != null) {
                 item(key = "question_${currentQuestion.id}") {
                     BhelCard {
                         Row(
@@ -224,13 +258,15 @@ fun PracticeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "PRACTICE QUESTION ${currentIndex + 1} / ${filteredQuestions.size}",
+                                text = "PRACTICE Q${currentIndex + 1} / ${filteredQuestions.size}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ext.tealAccent
+                                color = ext.tealAccent,
+                                modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 MetricPillBadge(
-                                    label = currentQuestion.subject,
+                                    label = shortSubjectLabel(currentQuestion.subject),
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -428,6 +464,8 @@ fun PracticeScreen(
                                 if (currentIndex < filteredQuestions.lastIndex) {
                                     currentIndex++
                                 } else {
+                                    sessionAnswers.clear()
+                                    sessionStreak = 0
                                     currentIndex = 0
                                 }
                             },

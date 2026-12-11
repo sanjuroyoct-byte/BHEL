@@ -122,8 +122,6 @@ object OfficialSyllabusSeed {
             questionWeightLabel = "Core Tech · Topic 5",
             weightagePercent = 14,
             isTechnical = true,
-            isWeak = true,
-            needsRevision = true,
             summary = "Classification of electrical machines, motor & generator, D.C. machines, Transformer & A.C. Generator, Synchronous Machines, Three Phase Induction Motor, F.H.P. Motor, Electric Drive, Converting Apparatus, Control components & industrial control circuits, Troubleshooting, PLC, Electromagnetic Controllers, Refrigeration & Air Conditioning.",
             keyConceptsSerialized = listOf(
                 "Transformers: EMF equation, OC/SC tests, max efficiency (Pi = x²Pcu), voltage regulation, parallel operation & vector groups.",
@@ -188,8 +186,6 @@ object OfficialSyllabusSeed {
             questionWeightLabel = "Core Tech · Topic 8",
             weightagePercent = 12,
             isTechnical = true,
-            isWeak = true,
-            needsRevision = true,
             summary = "Electrical design of lines, Constructional features, Economic principle of transmission, Mechanical design, Distribution systems, Power factor improvement, Underground cables, Carrier communication, Faults, Switch gear, Protective schemes, Protection against over voltages, Different types of substations.",
             keyConceptsSerialized = listOf(
                 "Line ABCD constants, Ferranti effect, Skin & Proximity effects, Kelvin's law for economic conductor size, Sag & String efficiency.",
@@ -212,8 +208,6 @@ object OfficialSyllabusSeed {
             questionWeightLabel = "Core Tech · Topic 9",
             weightagePercent = 10,
             isTechnical = true,
-            isWeak = true,
-            needsRevision = true,
             summary = "Introduction to Power Electronics, Power Semiconductor Diodes, Thyristors, Power Transistors, Controlled Rectifiers, A.C. Voltage Controllers, Choppers, Inverter, Power Supplies, High power switching devices, Thyristor operation & applications, Thyristor control of electric machines, PLC, Servo mechanism.",
             keyConceptsSerialized = listOf(
                 "Power diodes, SCR/TRIAC/DIAC/GTO, Power BJT/MOSFET/IGBT switching characteristics, latching vs holding current and snubber protection.",
@@ -257,7 +251,6 @@ object OfficialSyllabusSeed {
             questionWeightLabel = "Core Tech · Topic 11",
             weightagePercent = 6,
             isTechnical = true,
-            needsRevision = true,
             summary = "Introduction to Microprocessor based system, Structure of 8085 Microprocessor, I/O Operating (8085 Microcomputer), I/O Devices (8085 Microprocessor), Microprocessor Application, Other Microprocessor & Micro controller, Microprocessor Systems, Testing & Debugging the Microprocessor based system.",
             keyConceptsSerialized = listOf(
                 "8085 architecture: 8-bit data bus, 16-bit address bus (64 KB memory), ALU, Accumulator, 5 Flags (S, Z, AC, P, CY), PC & SP.",
@@ -492,7 +485,6 @@ object OfficialSyllabusSeed {
             questionWeightLabel = "Part of 10 Qs",
             weightagePercent = 30,
             isTechnical = false,
-            needsRevision = true,
             summary = "Current national & international trends, BHEL & Maharatna PSU updates, power sector missions, economy, and science & technology.",
             keyConceptsSerialized = listOf(
                 "BHEL incorporated in 1964, Maharatna PSU under Ministry of Heavy Industries, 15 manufacturing units & power/defence/rail presence.",
@@ -588,8 +580,7 @@ object OfficialSyllabusSeed {
                     "A.C. circuits",
                     "Transients",
                     "Harmonic & Polyphase circuits"
-                ),
-                revisionDueIndices = setOf(7, 8)
+                )
             )
         )
 
@@ -627,8 +618,7 @@ object OfficialSyllabusSeed {
                     "Microprocessors",
                     "Communication engg.",
                     "Integrated Circuits"
-                ),
-                revisionDueIndices = setOf(5, 8)
+                )
             )
         )
 
@@ -650,8 +640,7 @@ object OfficialSyllabusSeed {
                     "Control system components",
                     "Instrument transformer",
                     "Transducer"
-                ),
-                revisionDueIndices = setOf(3, 7, 10)
+                )
             )
         )
 
@@ -684,9 +673,7 @@ object OfficialSyllabusSeed {
                     "Electromagnetic Controllers",
                     "Electric Drives",
                     "Refrigeration & Air Conditioning"
-                ),
-                revisionDueIndices = setOf(4, 6, 7),
-                weakIndices = setOf(7, 18)
+                )
             )
         )
 
@@ -704,8 +691,7 @@ object OfficialSyllabusSeed {
                     "Assembly drawings",
                     "Electrical design",
                     "Armature winding of D.C. m/cs"
-                ),
-                revisionDueIndices = setOf(7)
+                )
             )
         )
 
@@ -746,9 +732,7 @@ object OfficialSyllabusSeed {
                     "Protective schemes",
                     "Protection against over voltages",
                     "Different types of substations"
-                ),
-                revisionDueIndices = setOf(0, 9, 11),
-                weakIndices = setOf(9, 11)
+                )
             )
         )
 
@@ -773,9 +757,7 @@ object OfficialSyllabusSeed {
                     "Thyristor control of electric machines",
                     "PLC",
                     "Servo mechanism"
-                ),
-                revisionDueIndices = setOf(4, 6, 7),
-                weakIndices = setOf(4, 12)
+                )
             )
         )
 
@@ -811,8 +793,7 @@ object OfficialSyllabusSeed {
                     "Other Microprocessor & Micro controller",
                     "Microprocessor Systems",
                     "Testing & Debugging the Microprocessor based system"
-                ),
-                revisionDueIndices = setOf(1, 3)
+                )
             )
         )
 
@@ -957,8 +938,7 @@ object OfficialSyllabusSeed {
                     "Current National & International Trends",
                     "BHEL, Power Sector & PSU Developments",
                     "Science, Defence & Economy Updates"
-                ),
-                revisionDueIndices = setOf(0)
+                )
             )
         )
         addAll(

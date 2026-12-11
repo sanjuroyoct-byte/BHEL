@@ -26,6 +26,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DAILY_TARGET_MINUTES = intPreferencesKey("daily_target_minutes")
         val LAST_TOPIC_ID = stringPreferencesKey("last_topic_id")
         val PLANNER_START_EPOCH_DAY = longPreferencesKey("planner_start_epoch_day")
+        val LAST_SYNCED_EPOCH_MILLIS = longPreferencesKey("last_synced_epoch_millis")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.bhelPrefsDataStore.data.map { prefs ->
@@ -34,8 +35,9 @@ class UserPreferencesRepository(private val context: Context) {
             candidateName = prefs[Keys.CANDIDATE_NAME] ?: "BHEL Aspirant",
             targetExamEpochDay = prefs[Keys.TARGET_EXAM_EPOCH_DAY] ?: DEFAULT_EXAM_EPOCH_DAY,
             dailyTargetMinutes = prefs[Keys.DAILY_TARGET_MINUTES] ?: 480,
-            lastTopicId = prefs[Keys.LAST_TOPIC_ID] ?: "ee_05_machines",
-            plannerStartEpochDay = prefs[Keys.PLANNER_START_EPOCH_DAY] ?: 0L
+            lastTopicId = prefs[Keys.LAST_TOPIC_ID] ?: "ee_01_basic_ee",
+            plannerStartEpochDay = prefs[Keys.PLANNER_START_EPOCH_DAY] ?: 0L,
+            lastSyncedEpochMillis = prefs[Keys.LAST_SYNCED_EPOCH_MILLIS] ?: 0L
         )
     }
 
@@ -62,6 +64,23 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setPlannerStartEpochDay(epochDay: Long) {
         context.bhelPrefsDataStore.edit { it[Keys.PLANNER_START_EPOCH_DAY] = epochDay }
+    }
+
+    suspend fun setLastSyncedEpochMillis(millis: Long) {
+        context.bhelPrefsDataStore.edit { it[Keys.LAST_SYNCED_EPOCH_MILLIS] = millis.coerceAtLeast(0L) }
+    }
+
+    suspend fun restorePreferences(prefs: UserPreferences) {
+        context.bhelPrefsDataStore.edit {
+            it[Keys.THEME_MODE] = prefs.themeMode.key
+            it[Keys.CANDIDATE_NAME] = prefs.candidateName.trim().ifEmpty { "BHEL Aspirant" }
+            it[Keys.TARGET_EXAM_EPOCH_DAY] = prefs.targetExamEpochDay.coerceIn(19000L, 30000L)
+            it[Keys.DAILY_TARGET_MINUTES] = prefs.dailyTargetMinutes.coerceIn(120, 720)
+            it[Keys.LAST_TOPIC_ID] = prefs.lastTopicId.ifBlank { "ee_01_basic_ee" }
+            if (prefs.plannerStartEpochDay > 0L) {
+                it[Keys.PLANNER_START_EPOCH_DAY] = prefs.plannerStartEpochDay
+            }
+        }
     }
 
     companion object {

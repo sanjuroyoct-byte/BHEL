@@ -152,6 +152,7 @@ data class MistakeNoteEntity(
 @Entity(tableName = "mock_test_results")
 data class MockTestResultEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val attemptKey: String = "",
     val testId: String,
     val testTitle: String,
     val totalQuestions: Int,
@@ -270,8 +271,9 @@ data class UserPreferences(
     val candidateName: String = "BHEL Aspirant",
     val targetExamEpochDay: Long = 20845L, // 27 Jan 2027 (official Advt. 03/2026)
     val dailyTargetMinutes: Int = 480,
-    val lastTopicId: String = "ee_05_machines",
-    val plannerStartEpochDay: Long = 0L
+    val lastTopicId: String = "ee_01_basic_ee",
+    val plannerStartEpochDay: Long = 0L,
+    val lastSyncedEpochMillis: Long = 0L
 )
 
 data class SubjectProgressSummary(

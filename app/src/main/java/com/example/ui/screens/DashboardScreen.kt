@@ -8,12 +8,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -255,18 +258,28 @@ fun DashboardScreen(
                             onClick = { showEditHoursDialog = true },
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("dashboard_edit_hours_button")
                         ) {
-                            Text("Edit ${formatHoursReadable(uiState.preferences.dailyTargetMinutes)}/day")
+                            Text(
+                                text = "Edit ${formatHoursReadable(uiState.preferences.dailyTargetMinutes)}/day",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Button(
                             onClick = onOpenFullPlanner,
                             colors = ButtonDefaults.buttonColors(containerColor = BhelTheme.extendedColors.tealAccent),
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("dashboard_view_timetable_button")
                         ) {
-                            Text("Day-Wise Timetable")
+                            Text(
+                                text = "Day-Wise Timetable",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -491,8 +504,8 @@ private fun ExamCountdownHeroCard(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                val nextTopicTitle = uiState.continueTopic?.title ?: "3-Phase Induction Motors"
-                val nextTopicSub = uiState.continueTopic?.subject ?: "Electrical Machines"
+                val nextTopicTitle = uiState.continueTopic?.title ?: "Basic Electrical Engineering"
+                val nextTopicSub = uiState.continueTopic?.subject ?: "Electrical Engineering"
 
                 Button(
                     onClick = onContinueLearning,
@@ -675,9 +688,10 @@ private fun DailyCompletionSummaryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MetricPillBadge(
                         label = "${uiState.totalPracticeSolved} MCQs Solved",
@@ -915,18 +929,18 @@ private fun WeakTopicActionCard(
                 onClick = onRevise,
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .height(48.dp)
             ) {
-                Text("Revise Notes", style = MaterialTheme.typography.labelMedium)
+                Text("Revise Notes", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Button(
                 onClick = onPractice,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .weight(1f)
-                    .height(42.dp)
+                    .height(48.dp)
             ) {
-                Text("Drill MCQs", style = MaterialTheme.typography.labelMedium)
+                Text("Drill MCQs", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

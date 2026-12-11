@@ -7,51 +7,157 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.BhelRepository
+import com.example.data.cloud.CloudSyncRepository
+import com.example.data.cloud.NetworkMonitor
+import com.example.data.cloud.attemptAutoSignIn
+import com.example.data.cloud.authStateFlow
+import com.example.data.cloud.signOutGoogleAccount
+import com.example.data.local.BhelDatabase
+import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.ThemeMode
 import com.example.ui.BhelAppShell
 import com.example.ui.BhelPrepViewModel
+import com.example.ui.screens.AuthScreen
 import com.example.ui.theme.BhelPrepTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val prepViewModel: BhelPrepViewModel = viewModel()
+            BhelRootApp()
+        }
+    }
+}
+
+@Composable
+private fun BhelRootApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val auth = remember { Firebase.auth }
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val networkMonitor = remember(context) { NetworkMonitor(context.applicationContext) }
+    val isOnline by networkMonitor.isOnlineFlow.collectAsStateWithLifecycle(
+        initialValue = networkMonitor.isCurrentlyOnline()
+    )
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    var isAutoSigningIn by remember { mutableStateOf(auth.currentUser == null) }
+
+    LaunchedEffect(Unit) {
+        if (auth.currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { isAutoSigningIn = false },
+                onUnauthenticated = { isAutoSigningIn = false },
+                scope = scope
+            )
+        } else {
+            isAutoSigningIn = false
+        }
+    }
+
+    val systemDark = isSystemInDarkTheme()
+    val user = currentUser
+
+    if (user == null) {
+        ApplyEdgeToEdgeBars(useDarkTheme = systemDark)
+        BhelPrepTheme(darkTheme = systemDark) {
+            AuthScreen(
+                isOnline = isOnline,
+                isAutoSigningIn = isAutoSigningIn,
+                onAuthSuccess = { isAutoSigningIn = false }
+            )
+        }
+    } else {
+        // Key both composition and ViewModel by uid so signing out or switching accounts
+        // cleanly disposes state and re-binds repositories to the new account.
+        key(user.uid) {
+            val prepViewModel: BhelPrepViewModel = viewModel(
+                key = user.uid,
+                factory = viewModelFactory {
+                    initializer {
+                        val app = checkNotNull(this[APPLICATION_KEY]) {
+                            "APPLICATION_KEY missing from CreationExtras"
+                        }
+                        val databaseId = app.getString(R.string.firestore_database_id)
+                        val firestore = FirebaseFirestore.getInstance(databaseId)
+                        BhelPrepViewModel(
+                            repository = BhelRepository(
+                                database = BhelDatabase.getInstance(app),
+                                prefsRepo = UserPreferencesRepository(app)
+                            ),
+                            cloudSyncRepository = CloudSyncRepository(firestore),
+                            networkMonitor = NetworkMonitor(app),
+                            currentUserId = user.uid,
+                            userDisplayName = user.displayName,
+                            userEmail = user.email,
+                            userPhotoUrl = user.photoUrl?.toString()
+                        )
+                    }
+                }
+            )
             val uiState by prepViewModel.uiState.collectAsStateWithLifecycle()
-            val systemDark = isSystemInDarkTheme()
             val useDarkTheme = when (uiState.preferences.themeMode) {
                 ThemeMode.DARK -> true
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> systemDark
             }
 
-            DisposableEffect(useDarkTheme) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (useDarkTheme) {
-                        SystemBarStyle.dark(Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (useDarkTheme) {
-                        SystemBarStyle.dark(Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    }
-                )
-                onDispose {}
-            }
-
+            ApplyEdgeToEdgeBars(useDarkTheme = useDarkTheme)
             BhelPrepTheme(darkTheme = useDarkTheme) {
                 BhelAppShell(
                     viewModel = prepViewModel,
-                    isDarkTheme = useDarkTheme
+                    isDarkTheme = useDarkTheme,
+                    onSignOut = {
+                        signOutGoogleAccount(
+                            credentialManager = credentialManager,
+                            scope = scope,
+                            beforeSignOut = { prepViewModel.prepareForSignOut() }
+                        )
+                    }
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ApplyEdgeToEdgeBars(useDarkTheme: Boolean) {
+    val activity = LocalContext.current as? ComponentActivity ?: return
+    DisposableEffect(activity, useDarkTheme) {
+        activity.enableEdgeToEdge(
+            statusBarStyle = if (useDarkTheme) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            },
+            navigationBarStyle = if (useDarkTheme) {
+                SystemBarStyle.dark(Color.TRANSPARENT)
+            } else {
+                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+            }
+        )
+        onDispose {}
     }
 }

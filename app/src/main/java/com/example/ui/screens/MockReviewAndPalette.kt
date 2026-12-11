@@ -632,10 +632,12 @@ private fun SectionBreakdownRow(sec: SectionScoreBreakdown) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${sec.subject} (${sec.totalQuestions} Qs)",
+                text = "${shortSubjectLabel(sec.subject)} (${sec.totalQuestions} Qs)",
                 style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = String.format(Locale.US, "%.2f / %.0f", sec.netScore, sec.maxScore),
                 fontFamily = MonoFontFamily,
@@ -696,8 +698,10 @@ private fun ReviewQuestionCard(
             Text(
                 text = "Q$questionNumber · ${shortSubjectLabel(question.subject)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
             )
+            Spacer(modifier = Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (wasMarkedForReview) {
                     MetricPillBadge(
@@ -808,6 +812,8 @@ private fun ReviewQuestionCard(
 
 fun shortSubjectLabel(subject: String): String = when (subject) {
     BhelSubjects.ELECTRICAL_ENGINEERING -> "Electrical"
+    BhelSubjects.REASONING -> "Reasoning"
+    BhelSubjects.ENGLISH -> "English"
     BhelSubjects.GENERAL_KNOWLEDGE -> "GK"
     else -> subject
 }

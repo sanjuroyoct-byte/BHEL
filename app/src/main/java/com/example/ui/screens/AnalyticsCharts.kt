@@ -111,9 +111,9 @@ fun DailyStudyHoursChartCard(
             if (onRequestLogStudy != null) {
                 OutlinedButton(
                     onClick = onRequestLogStudy,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier
-                        .height(40.dp)
+                        .height(48.dp)
                         .testTag("analytics_log_study_button")
                 ) {
                     Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -290,7 +290,7 @@ fun MockScoreTrendChartCard(
                     OutlinedButton(
                         onClick = onOpenMockTab,
                         modifier = Modifier
-                            .height(44.dp)
+                            .height(48.dp)
                             .testTag("analytics_go_mock_button")
                     ) {
                         Text("Take First Timed Test")
@@ -523,7 +523,7 @@ fun MistakeRetestView(
                     OutlinedButton(
                         onClick = onClose,
                         modifier = Modifier
-                            .height(44.dp)
+                            .height(48.dp)
                             .testTag("retest_exit_button")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -548,8 +548,10 @@ fun MistakeRetestView(
                         Text(
                             text = session.title.uppercase(Locale.US),
                             style = MaterialTheme.typography.labelSmall,
-                            color = ext.warning
+                            color = ext.warning,
+                            modifier = Modifier.weight(1f)
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
                         MetricPillBadge(
                             label = shortSubjectLabel(question.subject),
                             containerColor = MaterialTheme.colorScheme.primaryContainer,

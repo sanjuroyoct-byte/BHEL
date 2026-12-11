@@ -1,5 +1,9 @@
 package com.example.data
 
+import androidx.room.withTransaction
+import com.example.data.backup.BackupRestoreManager
+import com.example.data.backup.BhelBackupPayload
+import com.example.data.cloud.CloudFullSnapshot
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.BhelSubjects
@@ -343,6 +347,13 @@ class BhelRepository(
         recalculateTopicFromSubtopics(subtopic.topicId, now)
     }
 
+    suspend fun markSubtopicRevised(subtopic: SyllabusSubtopicEntity) {
+        val now = System.currentTimeMillis()
+        subtopicDao.setSubtopicRevisionDue(subtopic.id, false, now)
+        subtopicDao.setSubtopicWeak(subtopic.id, false, now)
+        recalculateTopicFromSubtopics(subtopic.topicId, now, clearWeakIfNoWeakSubtopics = true)
+    }
+
     suspend fun setSubtopicWeak(
         subtopic: SyllabusSubtopicEntity,
         isWeak: Boolean,
@@ -350,7 +361,11 @@ class BhelRepository(
     ) {
         val now = System.currentTimeMillis()
         subtopicDao.setSubtopicWeak(subtopic.id, isWeak, now)
-        recalculateTopicFromSubtopics(subtopic.topicId, now)
+        recalculateTopicFromSubtopics(
+            topicId = subtopic.topicId,
+            timestamp = now,
+            clearWeakIfNoWeakSubtopics = !isWeak
+        )
         if (isWeak) {
             ensureAutoWeakRevisionForTopic(
                 topicId = subtopic.topicId,
@@ -378,7 +393,11 @@ class BhelRepository(
         prefsRepo.setLastTopicId(topicId)
     }
 
-    private suspend fun recalculateTopicFromSubtopics(topicId: String, timestamp: Long) {
+    private suspend fun recalculateTopicFromSubtopics(
+        topicId: String,
+        timestamp: Long,
+        clearWeakIfNoWeakSubtopics: Boolean = false
+    ) {
         val list = subtopicDao.getSubtopicsForTopic(topicId)
         if (list.isEmpty()) return
         val completed = list.count { it.isCompleted }
@@ -386,8 +405,11 @@ class BhelRepository(
         syllabusDao.updateProgress(topicId, pct, timestamp)
         val anyRevDue = list.any { it.needsRevision }
         syllabusDao.updateRevisionFlag(topicId, anyRevDue)
-        if (list.any { it.isWeak }) {
+        val anyWeak = list.any { it.isWeak }
+        if (anyWeak) {
             syllabusDao.updateWeakFlag(topicId, true)
+        } else if (clearWeakIfNoWeakSubtopics) {
+            syllabusDao.updateWeakFlag(topicId, false)
         }
     }
 
@@ -504,6 +526,10 @@ class BhelRepository(
         mistakeNoteDao.updatePersonalNote(questionId, note.trim())
     }
 
+    /**
+     * Persists a submitted mock exam result idempotently.
+     * Returns false if an entry with the same attemptKey already exists (preventing duplicate submissions).
+     */
     suspend fun saveMockTestResult(
         result: MockTestResultEntity,
         questions: List<PracticeQuestion>,
@@ -512,61 +538,72 @@ class BhelRepository(
         wrongTopicIds: Set<String>,
         epochDay: Long,
         currentStudyDay: Int = 1
-    ) {
+    ): Boolean {
         val now = System.currentTimeMillis()
-        mockTestResultDao.insertResult(result)
-
-        // Log real elapsed mock test time into study_session_logs
-        val elapsedMinutes = max(1, (result.durationSeconds / 60f).roundToInt())
-        studySessionLogDao.insertLog(
-            StudySessionLogEntity(
-                dayKey = result.dayKey,
-                epochDay = epochDay,
-                minutesStudied = elapsedMinutes,
-                subject = BhelSubjects.ELECTRICAL_ENGINEERING,
-                source = "MOCK_TEST",
-                referenceId = "mock_${result.testId}_$now",
-                timestampMillis = now
-            )
-        )
-
-        // Persist per-question attempts (with real response time) and populate Mistake Notebook
-        val mockAttempts = mutableListOf<PracticeAttemptEntity>()
-        questions.forEach { q ->
-            val picked = answers[q.id] ?: return@forEach
-            val isCorrect = picked == q.correctIndex
-            val respSec = questionTimesSeconds[q.id] ?: 0
-            mockAttempts.add(
-                PracticeAttemptEntity(
-                    questionId = q.id,
-                    topicId = q.topicId,
-                    subject = q.subject,
-                    selectedOptionIndex = picked,
-                    isCorrect = isCorrect,
-                    timestampMillis = now,
-                    responseTimeSeconds = respSec,
-                    dayKey = result.dayKey,
-                    source = "MOCK"
-                )
-            )
-            if (!isCorrect) {
-                recordIncorrectQuestionInNotebook(
-                    question = q,
-                    wrongOptionIndex = picked,
-                    dayKey = result.dayKey,
-                    nowMillis = now
-                )
+        val inserted = database.withTransaction {
+            if (result.attemptKey.isNotBlank() && mockTestResultDao.countByAttemptKey(result.attemptKey) > 0) {
+                return@withTransaction false
             }
+            mockTestResultDao.insertResult(result)
+
+            // Log real elapsed mock test time into study_session_logs
+            val elapsedMinutes = max(1, (result.durationSeconds / 60f).roundToInt())
+            val logRefId = if (result.attemptKey.isNotBlank()) "mock_${result.attemptKey}" else "mock_${result.testId}_$now"
+            studySessionLogDao.deleteByReference(logRefId, "MOCK_TEST")
+            studySessionLogDao.insertLog(
+                StudySessionLogEntity(
+                    dayKey = result.dayKey,
+                    epochDay = epochDay,
+                    minutesStudied = elapsedMinutes,
+                    subject = BhelSubjects.ELECTRICAL_ENGINEERING,
+                    source = "MOCK_TEST",
+                    referenceId = logRefId,
+                    timestampMillis = now
+                )
+            )
+
+            // Persist per-question attempts (with real response time) and populate Mistake Notebook
+            val mockAttempts = mutableListOf<PracticeAttemptEntity>()
+            questions.forEach { q ->
+                val picked = answers[q.id] ?: return@forEach
+                val isCorrect = picked == q.correctIndex
+                val respSec = questionTimesSeconds[q.id] ?: 0
+                mockAttempts.add(
+                    PracticeAttemptEntity(
+                        questionId = q.id,
+                        topicId = q.topicId,
+                        subject = q.subject,
+                        selectedOptionIndex = picked,
+                        isCorrect = isCorrect,
+                        timestampMillis = now,
+                        responseTimeSeconds = respSec,
+                        dayKey = result.dayKey,
+                        source = "MOCK"
+                    )
+                )
+                if (!isCorrect) {
+                    recordIncorrectQuestionInNotebook(
+                        question = q,
+                        wrongOptionIndex = picked,
+                        dayKey = result.dayKey,
+                        nowMillis = now
+                    )
+                }
+            }
+            if (mockAttempts.isNotEmpty()) {
+                practiceAttemptDao.insertAttempts(mockAttempts)
+            }
+            true
         }
-        if (mockAttempts.isNotEmpty()) {
-            practiceAttemptDao.insertAttempts(mockAttempts)
-        }
+
+        if (!inserted) return false
 
         wrongTopicIds.forEach { topicId ->
             syllabusDao.updateRevisionFlag(topicId, true)
             syllabusDao.updateWeakFlag(topicId, true)
             ensureAutoWeakRevisionForTopic(topicId = topicId, targetDay = currentStudyDay)
         }
+        return true
     }
 
     suspend fun setThemeMode(mode: ThemeMode) = prefsRepo.setThemeMode(mode)
@@ -579,6 +616,292 @@ class BhelRepository(
 
     suspend fun setLastTopicId(topicId: String) = prefsRepo.setLastTopicId(topicId)
 
+    suspend fun setLastSyncedEpochMillis(millis: Long) = prefsRepo.setLastSyncedEpochMillis(millis)
+
+    // --- Stage 7 Backup, Restore & Offline-First Cloud Sync Snapshots ---
+
+    suspend fun getLocalSnapshotForCloud(): LocalSyncSnapshot {
+        return LocalSyncSnapshot(
+            preferences = prefsRepo.preferencesFlow.first(),
+            subtopics = subtopicDao.getAllSubtopicsSnapshot(),
+            plannerTasks = plannerTaskDao.getAllTasksSnapshot(),
+            mockResults = mockTestResultDao.getAllResultsSnapshot(),
+            mistakeNotes = mistakeNoteDao.getAllMistakesSnapshot(),
+            studyLogs = studySessionLogDao.getAllLogsSnapshot()
+        )
+    }
+
+    suspend fun exportBackupPayload(): BhelBackupPayload {
+        return BackupRestoreManager.buildPayload(
+            preferences = prefsRepo.preferencesFlow.first(),
+            topics = syllabusDao.getAllTopicsSnapshot(),
+            subtopics = subtopicDao.getAllSubtopicsSnapshot(),
+            studyBlocks = studyBlockDao.getAllBlocksSnapshot(),
+            plannerTasks = plannerTaskDao.getAllTasksSnapshot(),
+            practiceAttempts = practiceAttemptDao.getAllAttemptsSnapshot(),
+            mockResults = mockTestResultDao.getAllResultsSnapshot(),
+            studyLogs = studySessionLogDao.getAllLogsSnapshot(),
+            mistakeNotes = mistakeNoteDao.getAllMistakesSnapshot()
+        )
+    }
+
+    suspend fun restoreBackupPayload(payload: BhelBackupPayload, todayEpochDay: Long) {
+        ensureSeeded(todayEpochDay)
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            // Reset and restore subtopic progress while keeping official 169-subtopic catalog intact
+            subtopicDao.resetAllSubtopicProgress()
+            val validSubtopicIds = subtopicDao.getAllSubtopicsSnapshot().map { it.id }.toSet()
+            payload.subtopicProgress.forEach { sp ->
+                if (sp.id in validSubtopicIds) {
+                    subtopicDao.updateSubtopicState(
+                        subtopicId = sp.id,
+                        completed = sp.isCompleted,
+                        needsRevision = sp.needsRevision,
+                        isWeak = sp.isWeak,
+                        bookmarked = sp.isBookmarked,
+                        notes = sp.personalNotes,
+                        timestamp = sp.lastUpdatedMillis
+                    )
+                }
+            }
+
+            // Recalculate every topic from restored subtopics and apply explicit topic flags
+            val allTopics = syllabusDao.getAllTopicsSnapshot()
+            val topicBackupById = payload.topicProgress.associateBy { it.id }
+            allTopics.forEach { topic ->
+                syllabusDao.updateWeakFlag(topic.id, false)
+                syllabusDao.updateRevisionFlag(topic.id, false)
+                recalculateTopicFromSubtopics(topic.id, now)
+                val tb = topicBackupById[topic.id]
+                if (tb != null) {
+                    if (tb.isWeak) syllabusDao.updateWeakFlag(topic.id, true)
+                    if (tb.needsRevision) syllabusDao.updateRevisionFlag(topic.id, true)
+                }
+            }
+
+            // Restore study blocks if present
+            if (payload.studyBlocks.isNotEmpty()) {
+                studyBlockDao.clearAllBlocks()
+                studyBlockDao.insertAll(payload.studyBlocks.map { it.copy(id = 0) })
+            }
+
+            // Restore planner tasks if present
+            if (payload.plannerTasks.isNotEmpty()) {
+                plannerTaskDao.clearAllTasks()
+                plannerTaskDao.insertAll(payload.plannerTasks)
+            }
+
+            // Restore practice attempts, mock results, logs, and mistakes
+            practiceAttemptDao.clearAllAttempts()
+            if (payload.practiceAttempts.isNotEmpty()) {
+                practiceAttemptDao.insertAttempts(payload.practiceAttempts.map { it.copy(id = 0) })
+            }
+
+            mockTestResultDao.clearAllResults()
+            if (payload.mockTestResults.isNotEmpty()) {
+                mockTestResultDao.insertResults(payload.mockTestResults.map { it.copy(id = 0) })
+            }
+
+            studySessionLogDao.clearAllLogs()
+            if (payload.studySessionLogs.isNotEmpty()) {
+                studySessionLogDao.insertLogs(payload.studySessionLogs.map { it.copy(id = 0) })
+            }
+
+            mistakeNoteDao.clearAllMistakes()
+            if (payload.mistakeNotes.isNotEmpty()) {
+                mistakeNoteDao.insertAll(payload.mistakeNotes)
+            }
+        }
+        prefsRepo.restorePreferences(payload.preferences)
+    }
+
+    /**
+     * Merges a cloud snapshot into local Room storage using conflict-safe rules:
+     * - Newer clientUpdatedAt wins for subtopics & planner tasks
+     * - Immutable mock test results & study logs are unioned without duplicates
+     * - Mistake notes take higher mistake/retest counters and preserve personal notes
+     * Returns number of merged/updated local records.
+     */
+    suspend fun mergeCloudSnapshot(snapshot: CloudFullSnapshot): Int {
+        var mergedCount = 0
+        val now = System.currentTimeMillis()
+        val localPrefs = prefsRepo.preferencesFlow.first()
+
+        // 1. Merge profile preferences if cloud profile is newer than local last sync
+        snapshot.profile?.let { cloudProfile ->
+            if (cloudProfile.lastSyncedEpochMillis > localPrefs.lastSyncedEpochMillis) {
+                prefsRepo.restorePreferences(
+                    localPrefs.copy(
+                        candidateName = cloudProfile.candidateName.ifBlank { localPrefs.candidateName },
+                        themeMode = ThemeMode.fromKey(cloudProfile.themeMode),
+                        targetExamEpochDay = cloudProfile.targetExamEpochDay.coerceIn(19000L, 30000L),
+                        dailyTargetMinutes = cloudProfile.dailyTargetMinutes.toInt().coerceIn(120, 720),
+                        lastTopicId = cloudProfile.lastTopicId.ifBlank { localPrefs.lastTopicId },
+                        plannerStartEpochDay = if (cloudProfile.plannerStartEpochDay > 0L) {
+                            cloudProfile.plannerStartEpochDay
+                        } else localPrefs.plannerStartEpochDay
+                    )
+                )
+                mergedCount++
+            }
+        }
+
+        database.withTransaction {
+            // 2. Merge subtopic progress (newer timestamp wins)
+            val localSubsById = subtopicDao.getAllSubtopicsSnapshot().associateBy { it.id }
+            val touchedTopics = mutableSetOf<String>()
+            snapshot.subtopics.forEach { cloudSub ->
+                val local = localSubsById[cloudSub.id] ?: return@forEach
+                if (cloudSub.clientUpdatedAt > local.lastUpdatedMillis) {
+                    subtopicDao.updateSubtopicState(
+                        subtopicId = local.id,
+                        completed = cloudSub.completed,
+                        needsRevision = cloudSub.needsRevision,
+                        isWeak = cloudSub.weak,
+                        bookmarked = cloudSub.bookmarked,
+                        notes = cloudSub.personalNotes,
+                        timestamp = cloudSub.clientUpdatedAt
+                    )
+                    touchedTopics.add(local.topicId)
+                    mergedCount++
+                }
+            }
+            touchedTopics.forEach { topicId ->
+                recalculateTopicFromSubtopics(topicId, now)
+            }
+
+            // 3. Merge planner tasks (newer timestamp wins; insert missing weak-revision tasks)
+            val localTasksById = plannerTaskDao.getAllTasksSnapshot().associateBy { it.id }
+            snapshot.plannerTasks.forEach { cloudTask ->
+                val local = localTasksById[cloudTask.id]
+                if (local == null || cloudTask.clientUpdatedAt > local.lastUpdatedMillis) {
+                    plannerTaskDao.upsertTask(
+                        PlannerTaskEntity(
+                            id = cloudTask.id,
+                            dayNumber = cloudTask.dayNumber.toInt().coerceIn(1, 500),
+                            sortOrder = cloudTask.sortOrder.toInt().coerceIn(0, 200),
+                            subject = cloudTask.subject,
+                            topicId = cloudTask.topicId,
+                            topicTitle = cloudTask.topicTitle,
+                            subtopicId = cloudTask.subtopicId,
+                            subtopicTitle = cloudTask.subtopicTitle,
+                            durationMinutes = cloudTask.durationMinutes.toInt().coerceIn(5, 360),
+                            taskType = cloudTask.taskType,
+                            spacedLabel = cloudTask.spacedLabel,
+                            isCompleted = cloudTask.completed,
+                            testScoreCorrect = cloudTask.testScoreCorrect?.toInt(),
+                            testScoreTotal = cloudTask.testScoreTotal?.toInt(),
+                            revisionStatus = cloudTask.revisionStatus,
+                            isRescheduled = cloudTask.rescheduled,
+                            lastUpdatedMillis = cloudTask.clientUpdatedAt
+                        )
+                    )
+                    mergedCount++
+                }
+            }
+
+            // 4. Union immutable mock test results (idempotent by attemptKey)
+            val existingLocalKeys = mockTestResultDao.getAllResultsSnapshot()
+                .map { it.attemptKey.ifBlank { "legacy_${it.testId}_${it.timestampMillis}" } }
+                .toSet()
+            snapshot.mockResults.forEach { cm ->
+                if (cm.id.isBlank() || cm.id in existingLocalKeys) return@forEach
+                mockTestResultDao.insertResult(
+                    MockTestResultEntity(
+                        id = 0,
+                        attemptKey = cm.id,
+                        testId = cm.testId,
+                        testTitle = cm.testTitle,
+                        totalQuestions = cm.totalQuestions.toInt().coerceIn(1, 250),
+                        correctCount = cm.correctCount.toInt().coerceIn(0, 250),
+                        wrongCount = cm.wrongCount.toInt().coerceIn(0, 250),
+                        unattemptedCount = cm.unattemptedCount.toInt().coerceIn(0, 250),
+                        netScore = cm.netScore.toFloat(),
+                        maxScore = cm.maxScore.toFloat(),
+                        accuracyPercent = cm.accuracyPercent.toInt().coerceIn(0, 100),
+                        durationSeconds = cm.durationSeconds.toInt().coerceAtLeast(0),
+                        dayKey = cm.dayKey,
+                        timestampMillis = cm.clientTimestampMillis,
+                        negativeMarksDeducted = cm.negativeMarksDeducted.toFloat(),
+                        questionIdsSerialized = cm.questionIdsSerialized,
+                        answersSerialized = cm.answersSerialized,
+                        markedForReviewSerialized = cm.markedForReviewSerialized,
+                        autoSubmitted = cm.autoSubmitted
+                    )
+                )
+                mergedCount++
+            }
+
+            // 5. Merge mistake notebook entries
+            val localMistakesById = mistakeNoteDao.getAllMistakesSnapshot().associateBy { it.questionId }
+            snapshot.mistakeNotes.forEach { cm ->
+                val local = localMistakesById[cm.id]
+                if (local == null) {
+                    mistakeNoteDao.upsert(
+                        MistakeNoteEntity(
+                            questionId = cm.id,
+                            topicId = cm.topicId,
+                            subject = cm.subject,
+                            wrongCount = cm.wrongCount.toInt().coerceAtLeast(1),
+                            retestCorrectCount = cm.retestCorrectCount.toInt().coerceAtLeast(0),
+                            lastWrongOptionIndex = cm.lastWrongOptionIndex.toInt().coerceIn(0, 10),
+                            isResolved = cm.resolved,
+                            personalNote = cm.personalNote,
+                            lastMistakeDayKey = cm.lastMistakeDayKey,
+                            lastMistakeMillis = cm.lastMistakeMillis,
+                            lastRetestedMillis = cm.lastRetestedMillis
+                        )
+                    )
+                    mergedCount++
+                } else {
+                    val cloudNewer = max(cm.lastMistakeMillis, cm.lastRetestedMillis) >
+                        max(local.lastMistakeMillis, local.lastRetestedMillis)
+                    if (cloudNewer || (local.personalNote.isBlank() && cm.personalNote.isNotBlank())) {
+                        mistakeNoteDao.upsert(
+                            local.copy(
+                                wrongCount = max(local.wrongCount, cm.wrongCount.toInt()),
+                                retestCorrectCount = max(local.retestCorrectCount, cm.retestCorrectCount.toInt()),
+                                isResolved = if (cloudNewer) cm.resolved else local.isResolved,
+                                personalNote = if (cloudNewer && cm.personalNote.isNotBlank()) cm.personalNote else local.personalNote.ifBlank { cm.personalNote },
+                                lastMistakeDayKey = if (cloudNewer) cm.lastMistakeDayKey else local.lastMistakeDayKey,
+                                lastMistakeMillis = max(local.lastMistakeMillis, cm.lastMistakeMillis),
+                                lastRetestedMillis = max(local.lastRetestedMillis, cm.lastRetestedMillis)
+                            )
+                        )
+                        mergedCount++
+                    }
+                }
+            }
+
+            // 6. Union study session logs (deduplicated by epochDay + source + timestamp)
+            val localLogKeys = studySessionLogDao.getAllLogsSnapshot()
+                .map { "${it.epochDay}_${it.source}_${it.timestampMillis}" }
+                .toSet()
+            snapshot.studyLogs.forEach { cl ->
+                val key = "${cl.epochDay}_${cl.source}_${cl.clientTimestampMillis}"
+                if (key !in localLogKeys) {
+                    studySessionLogDao.insertLog(
+                        StudySessionLogEntity(
+                            id = 0,
+                            dayKey = cl.dayKey,
+                            epochDay = cl.epochDay,
+                            minutesStudied = cl.minutesStudied.toInt().coerceIn(1, 720),
+                            subject = cl.subject,
+                            topicId = cl.topicId,
+                            source = cl.source,
+                            referenceId = cl.referenceId,
+                            timestampMillis = cl.clientTimestampMillis
+                        )
+                    )
+                    mergedCount++
+                }
+            }
+        }
+
+        return mergedCount
+    }
+
     suspend fun resetAllUserProgress(todayEpochDay: Long) {
         studyBlockDao.resetAllCompletions()
         syllabusDao.resetAllProgress()
@@ -588,6 +911,7 @@ class BhelRepository(
         studySessionLogDao.clearAllLogs()
         mistakeNoteDao.clearAllMistakes()
         prefsRepo.setPlannerStartEpochDay(todayEpochDay)
+        prefsRepo.setLastTopicId("ee_01_basic_ee")
         val prefs = prefsRepo.preferencesFlow.first()
         val topics = syllabusDao.observeAllTopics().first()
         val subtopics = subtopicDao.observeAllSubtopics().first()
@@ -600,3 +924,12 @@ class BhelRepository(
         plannerTaskDao.insertAll(fresh)
     }
 }
+
+data class LocalSyncSnapshot(
+    val preferences: UserPreferences,
+    val subtopics: List<SyllabusSubtopicEntity>,
+    val plannerTasks: List<PlannerTaskEntity>,
+    val mockResults: List<MockTestResultEntity>,
+    val mistakeNotes: List<MistakeNoteEntity>,
+    val studyLogs: List<StudySessionLogEntity>
+)

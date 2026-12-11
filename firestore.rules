@@ -1,0 +1,334 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.candidateName is string && data.candidateName.size() >= 1 && data.candidateName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.themeMode in ['light', 'dark', 'system'] &&
+             data.targetExamEpochDay is int && data.targetExamEpochDay >= 19000 && data.targetExamEpochDay <= 30000 &&
+             data.dailyTargetMinutes is int && data.dailyTargetMinutes >= 120 && data.dailyTargetMinutes <= 720 &&
+             data.lastTopicId is string && data.lastTopicId.size() >= 1 && data.lastTopicId.size() <= 80 &&
+             data.plannerStartEpochDay is int && data.plannerStartEpochDay >= 0 && data.plannerStartEpochDay <= 30000 &&
+             data.lastSyncedEpochMillis is int && data.lastSyncedEpochMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSubtopicProgress(data) {
+      return data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 80 &&
+             data.completed is bool &&
+             data.needsRevision is bool &&
+             data.weak is bool &&
+             data.bookmarked is bool &&
+             data.personalNotes is string && data.personalNotes.size() <= 4000 &&
+             data.clientUpdatedAt is int && data.clientUpdatedAt >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlannerTaskSync(data) {
+      return data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 500 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 200 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 80 &&
+             data.topicTitle is string && data.topicTitle.size() >= 1 && data.topicTitle.size() <= 120 &&
+             data.subtopicId is string && data.subtopicId.size() >= 1 && data.subtopicId.size() <= 100 &&
+             data.subtopicTitle is string && data.subtopicTitle.size() >= 1 && data.subtopicTitle.size() <= 200 &&
+             data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 360 &&
+             data.taskType in ['CORE_STUDY', 'SPACED_REVISION', 'WEAK_REVISION', 'WEEKLY_TEST'] &&
+             data.spacedLabel is string && data.spacedLabel.size() <= 60 &&
+             data.completed is bool &&
+             (!('testScoreCorrect' in data) || (data.testScoreCorrect is int && data.testScoreCorrect >= 0 && data.testScoreCorrect <= 500)) &&
+             (!('testScoreTotal' in data) || (data.testScoreTotal is int && data.testScoreTotal >= 1 && data.testScoreTotal <= 500)) &&
+             data.revisionStatus in ['NOT_STARTED', 'FIRST_PASS', 'SPACED_DUE', 'WEAK_REVISION', 'REVISED'] &&
+             data.rescheduled is bool &&
+             data.clientUpdatedAt is int && data.clientUpdatedAt >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMockTestResultSync(data) {
+      return data.testId is string && data.testId.size() >= 1 && data.testId.size() <= 80 &&
+             data.testTitle is string && data.testTitle.size() >= 1 && data.testTitle.size() <= 140 &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 250 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 250 &&
+             data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 250 &&
+             data.unattemptedCount is int && data.unattemptedCount >= 0 && data.unattemptedCount <= 250 &&
+             data.netScore is number && data.netScore >= -100 && data.netScore <= 250 &&
+             data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 250 &&
+             data.negativeMarksDeducted is number && data.negativeMarksDeducted >= 0 && data.negativeMarksDeducted <= 100 &&
+             data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 18000 &&
+             data.dayKey is string && data.dayKey.size() >= 1 && data.dayKey.size() <= 20 &&
+             data.clientTimestampMillis is int && data.clientTimestampMillis >= 0 &&
+             data.questionIdsSerialized is string && data.questionIdsSerialized.size() <= 12000 &&
+             data.answersSerialized is string && data.answersSerialized.size() <= 12000 &&
+             data.markedForReviewSerialized is string && data.markedForReviewSerialized.size() <= 12000 &&
+             data.autoSubmitted is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMistakeNoteSync(data) {
+      return data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 80 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.wrongCount is int && data.wrongCount >= 1 && data.wrongCount <= 1000 &&
+             data.retestCorrectCount is int && data.retestCorrectCount >= 0 && data.retestCorrectCount <= 1000 &&
+             data.lastWrongOptionIndex is int && data.lastWrongOptionIndex >= 0 && data.lastWrongOptionIndex <= 10 &&
+             data.resolved is bool &&
+             data.personalNote is string && data.personalNote.size() <= 2000 &&
+             data.lastMistakeDayKey is string && data.lastMistakeDayKey.size() <= 20 &&
+             data.lastMistakeMillis is int && data.lastMistakeMillis >= 0 &&
+             data.lastRetestedMillis is int && data.lastRetestedMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudySessionLogSync(data) {
+      return data.dayKey is string && data.dayKey.size() >= 1 && data.dayKey.size() <= 20 &&
+             data.epochDay is int && data.epochDay >= 19000 && data.epochDay <= 30000 &&
+             data.minutesStudied is int && data.minutesStudied >= 1 && data.minutesStudied <= 720 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.topicId is string && data.topicId.size() <= 80 &&
+             data.source in ['STUDY_BLOCK', 'PLANNER_TASK', 'MOCK_TEST', 'FOCUS_TIMER', 'MANUAL_LOG'] &&
+             data.referenceId is string && data.referenceId.size() <= 120 &&
+             data.clientTimestampMillis is int && data.clientTimestampMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules (Strictly Owner-Isolated) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'candidateName', 'themeMode', 'targetExamEpochDay',
+                         'dailyTargetMinutes', 'lastTopicId', 'plannerStartEpochDay',
+                         'lastSyncedEpochMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'candidateName', 'email', 'photoUrl', 'themeMode',
+                         'targetExamEpochDay', 'dailyTargetMinutes', 'lastTopicId',
+                         'plannerStartEpochDay', 'lastSyncedEpochMillis', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'candidateName', 'email', 'photoUrl', 'themeMode',
+                         'targetExamEpochDay', 'dailyTargetMinutes', 'lastTopicId',
+                         'plannerStartEpochDay', 'lastSyncedEpochMillis', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Subtopic progress subcollection
+      match /subtopic_progress/{subtopicId} {
+        allow get: if isOwner(userId) && isValidId(subtopicId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(subtopicId) &&
+                         isValidSubtopicProgress(incoming()) &&
+                         incoming().keys().hasAll([
+                           'topicId', 'completed', 'needsRevision', 'weak',
+                           'bookmarked', 'personalNotes', 'clientUpdatedAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'topicId', 'completed', 'needsRevision', 'weak',
+                           'bookmarked', 'personalNotes', 'clientUpdatedAt',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(subtopicId) &&
+                         isValidSubtopicProgress(incoming()) &&
+                         incoming().topicId == existing().topicId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'completed', 'needsRevision', 'weak', 'bookmarked',
+                           'personalNotes', 'clientUpdatedAt', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(subtopicId);
+      }
+
+      // Study planner progress subcollection
+      match /planner_progress/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         isValidPlannerTaskSync(incoming()) &&
+                         incoming().keys().hasAll([
+                           'dayNumber', 'sortOrder', 'subject', 'topicId', 'topicTitle',
+                           'subtopicId', 'subtopicTitle', 'durationMinutes', 'taskType',
+                           'spacedLabel', 'completed', 'revisionStatus', 'rescheduled',
+                           'clientUpdatedAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'dayNumber', 'sortOrder', 'subject', 'topicId', 'topicTitle',
+                           'subtopicId', 'subtopicTitle', 'durationMinutes', 'taskType',
+                           'spacedLabel', 'completed', 'testScoreCorrect', 'testScoreTotal',
+                           'revisionStatus', 'rescheduled', 'clientUpdatedAt',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         isValidPlannerTaskSync(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'dayNumber', 'sortOrder', 'durationMinutes', 'spacedLabel',
+                           'completed', 'testScoreCorrect', 'testScoreTotal',
+                           'revisionStatus', 'rescheduled', 'clientUpdatedAt', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      // Submitted mock results subcollection (terminal-state immutable once submitted)
+      match /mock_results/{attemptKey} {
+        allow get: if isOwner(userId) && isValidId(attemptKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(attemptKey) &&
+                         isValidMockTestResultSync(incoming()) &&
+                         incoming().keys().hasAll([
+                           'testId', 'testTitle', 'totalQuestions', 'correctCount',
+                           'wrongCount', 'unattemptedCount', 'netScore', 'maxScore',
+                           'negativeMarksDeducted', 'accuracyPercent', 'durationSeconds',
+                           'dayKey', 'clientTimestampMillis', 'questionIdsSerialized',
+                           'answersSerialized', 'markedForReviewSerialized',
+                           'autoSubmitted', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'testId', 'testTitle', 'totalQuestions', 'correctCount',
+                           'wrongCount', 'unattemptedCount', 'netScore', 'maxScore',
+                           'negativeMarksDeducted', 'accuracyPercent', 'durationSeconds',
+                           'dayKey', 'clientTimestampMillis', 'questionIdsSerialized',
+                           'answersSerialized', 'markedForReviewSerialized',
+                           'autoSubmitted', 'createdAt', 'updatedAt'
+                         ]);
+
+        // Terminal state locking: submitted mock results cannot be modified
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(attemptKey);
+      }
+
+      // Mistake notebook subcollection
+      match /mistake_notes/{questionId} {
+        allow get: if isOwner(userId) && isValidId(questionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(questionId) &&
+                         isValidMistakeNoteSync(incoming()) &&
+                         incoming().keys().hasAll([
+                           'topicId', 'subject', 'wrongCount', 'retestCorrectCount',
+                           'lastWrongOptionIndex', 'resolved', 'personalNote',
+                           'lastMistakeDayKey', 'lastMistakeMillis', 'lastRetestedMillis',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'topicId', 'subject', 'wrongCount', 'retestCorrectCount',
+                           'lastWrongOptionIndex', 'resolved', 'personalNote',
+                           'lastMistakeDayKey', 'lastMistakeMillis', 'lastRetestedMillis',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(questionId) &&
+                         isValidMistakeNoteSync(incoming()) &&
+                         incoming().topicId == existing().topicId &&
+                         incoming().subject == existing().subject &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'wrongCount', 'retestCorrectCount', 'lastWrongOptionIndex',
+                           'resolved', 'personalNote', 'lastMistakeDayKey',
+                           'lastMistakeMillis', 'lastRetestedMillis', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(questionId);
+      }
+
+      // Study session logs subcollection
+      match /study_logs/{logKey} {
+        allow get: if isOwner(userId) && isValidId(logKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logKey) &&
+                         isValidStudySessionLogSync(incoming()) &&
+                         incoming().keys().hasAll([
+                           'dayKey', 'epochDay', 'minutesStudied', 'subject',
+                           'topicId', 'source', 'referenceId', 'clientTimestampMillis',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'dayKey', 'epochDay', 'minutesStudied', 'subject',
+                           'topicId', 'source', 'referenceId', 'clientTimestampMillis',
+                           'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logKey) &&
+                         isValidStudySessionLogSync(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'minutesStudied', 'subject', 'topicId',
+                           'clientTimestampMillis', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logKey);
+      }
+    }
+  }
+}
