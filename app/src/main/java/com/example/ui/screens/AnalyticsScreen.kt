@@ -94,6 +94,7 @@ private enum class MistakeFilter(val label: String) {
     RESOLVED("Mastered")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AnalyticsScreen(
     uiState: BhelUiState,
@@ -404,7 +405,6 @@ fun AnalyticsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(12.dp))
-                            @OptIn(ExperimentalLayoutApi::class)
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),

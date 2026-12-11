@@ -285,10 +285,14 @@ fun BhelAppShell(
                                 modifier = Modifier.testTag("top_bar_sync_button")
                             ) {
                                 val (syncIcon, syncTint, syncDesc) = when {
-                                    !syncUiState.isOnline -> Triple(
+                                    !syncUiState.isOnline || syncUiState.syncStatus == CloudSyncStatus.OFFLINE -> Triple(
                                         Icons.Filled.CloudOff,
                                         ext.warning,
-                                        "Offline mode — local progress active"
+                                        if (!syncUiState.isOnline) {
+                                            "Offline mode — local progress active"
+                                        } else {
+                                            "Local-only build — cloud sync unavailable"
+                                        }
                                     )
                                     syncUiState.syncStatus == CloudSyncStatus.SYNCING -> Triple(
                                         Icons.Filled.CloudSync,
@@ -606,7 +610,11 @@ fun BhelAppShell(
                             bhelUiState = uiState,
                             aiUiState = aiUiState,
                             aiViewModel = aiTeacherViewModel,
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            onOpenOfflineLesson = { subtopicId ->
+                                viewModel.openSubtopicInLearn(subtopicId)
+                                navigateToTab(BhelRoutes.LEARN)
+                            }
                         )
                     }
 

@@ -95,6 +95,7 @@ fun AiTeacherScreen(
     aiUiState: AiTeacherUiState,
     aiViewModel: AiTeacherViewModel,
     onBack: () -> Unit,
+    onOpenOfflineLesson: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -496,16 +497,33 @@ fun AiTeacherScreen(
                                             color = ext.danger
                                         )
                                     }
-                                    Button(
-                                        onClick = { aiViewModel.retryCurrentStep(activeSubtopic, activeTopic) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("ai_step_retry_button")
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Retry Step ${currentStep.stepNumber}")
+                                        Button(
+                                            onClick = { aiViewModel.retryCurrentStep(activeSubtopic, activeTopic) },
+                                            colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("ai_step_retry_button")
+                                        ) {
+                                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Retry Step ${currentStep.stepNumber}")
+                                        }
+                                        if (onOpenOfflineLesson != null) {
+                                            OutlinedButton(
+                                                onClick = { onOpenOfflineLesson(activeSubtopic.id) },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("ai_step_open_offline_lesson_button")
+                                            ) {
+                                                Icon(Icons.Filled.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Open Offline Lesson")
+                                            }
+                                        }
                                     }
                                 }
                             }

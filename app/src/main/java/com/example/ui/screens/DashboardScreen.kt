@@ -672,6 +672,7 @@ private fun ActiveFocusTimerCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DailyCompletionSummaryCard(
     uiState: BhelUiState,
@@ -718,7 +719,6 @@ private fun DailyCompletionSummaryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1172,6 +1172,7 @@ private fun PersonalAiTeacherDashboardCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BeginnerToBhelPathwayDashboardCard(
     pathway: com.example.data.pathway.ElectricalPathwaySnapshot,
@@ -1234,7 +1235,6 @@ private fun BeginnerToBhelPathwayDashboardCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        @OptIn(ExperimentalLayoutApi::class)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

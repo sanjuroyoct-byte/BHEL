@@ -592,6 +592,9 @@ class PersonalAiTeacherService {
 fun friendlyAiTeacherError(error: Throwable): String {
     val raw = error.message.orEmpty()
     return when {
+        raw.contains("FirebaseApp is not initialized", ignoreCase = true) ||
+            raw.contains("Default FirebaseApp", ignoreCase = true) ->
+            "Live AI Teacher requires Firebase configuration (google-services.json), which isn't bundled in this offline GitHub APK. To enable live AI lessons, either generate the APK directly from AI Studio or add GOOGLE_SERVICES_JSON_BASE64 and FIREBASE_APPLET_CONFIG_XML_BASE64 in GitHub Repository Secrets and re-run the workflow. You can study the built-in offline lesson for this topic right now below."
         error is TimeoutCancellationException || error is RequestTimeoutException ->
             "Your AI Teacher took too long to reply. Check your internet connection and tap Retry."
         error is QuotaExceededException || raw.contains("429") ->
