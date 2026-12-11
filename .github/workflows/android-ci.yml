@@ -9,6 +9,8 @@ jobs:
   build-and-test:
     name: Build APK & Run Unit Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -78,9 +80,35 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug
 
+      - name: Prepare APK for Release
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "Error: Debug APK not found!"
+            exit 1
+          fi
+          cp "$APK_PATH" "BHEL-ST-2027-Prep-debug.apk"
+          ls -lh BHEL-ST-2027-Prep-debug.apk
+
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: BHEL-ST-2027-Prep-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: BHEL-ST-2027-Prep-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          TITLE="BHEL ST 2027 Prep (Build #${{ github.run_number }})"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "BHEL-ST-2027-Prep-debug.apk" --clobber
+          else
+            gh release create "$TAG" "BHEL-ST-2027-Prep-debug.apk" \
+              --title "$TITLE" \
+              --notes "Automated Android APK build from commit ${{ github.sha }}." \
+              --latest
+          fi
