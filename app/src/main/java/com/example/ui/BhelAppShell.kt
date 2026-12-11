@@ -502,6 +502,10 @@ fun BhelAppShell(
                                         aiWeakConceptsCount = aiUiState.unresolvedWeakConcepts.size,
                                         onOpenAiTeacher = { openAiTeacher() },
                                         onOpenAiTeacherAction = { subId, stepNum -> openAiTeacher(subId, stepNum) },
+                                        onOpenLearningPathway = {
+                                            viewModel.openLearningPathway()
+                                            navigateToTab(BhelRoutes.LEARN)
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.AutoStories
@@ -122,6 +123,7 @@ fun DashboardScreen(
     aiWeakConceptsCount: Int = 0,
     onOpenAiTeacher: () -> Unit = {},
     onOpenAiTeacherAction: (String, Int) -> Unit = { _, _ -> onOpenAiTeacher() },
+    onOpenLearningPathway: () -> Unit = onOpenLearnTab,
     modifier: Modifier = Modifier
 ) {
     var showAddBlockDialog by remember { mutableStateOf(false) }
@@ -157,6 +159,17 @@ fun DashboardScreen(
                     weakConceptsCount = aiWeakConceptsCount,
                     onOpenAiTeacher = onOpenAiTeacher,
                     onOpenAiTeacherAction = onOpenAiTeacherAction
+                )
+            }
+
+            // 1c. Beginner-to-BHEL 11-Topic Learning Pathway Card
+            item(key = "beginner_to_bhel_pathway_card") {
+                BeginnerToBhelPathwayDashboardCard(
+                    pathway = uiState.electricalPathway,
+                    onOpenPathway = onOpenLearningPathway,
+                    onStartRecommendedLesson = { subId, step ->
+                        onOpenAiTeacherAction(subId, step)
+                    }
                 )
             }
 
@@ -1154,6 +1167,128 @@ private fun PersonalAiTeacherDashboardCard(
                         onOpenAiTeacherAction(topAction.targetSubtopicId, topAction.targetStepNumber)
                     }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BeginnerToBhelPathwayDashboardCard(
+    pathway: com.example.data.pathway.ElectricalPathwaySnapshot,
+    onOpenPathway: () -> Unit,
+    onStartRecommendedLesson: (String, Int) -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    val rec = pathway.recommendation
+    BhelCard(
+        onClick = onOpenPathway,
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+        modifier = Modifier.testTag("dashboard_open_pathway_card")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Timeline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = "BEGINNER-TO-BHEL PATHWAY",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "11 Electrical Topics · ${pathway.masteredLessons}/${pathway.totalLessons} Mastered",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+            Text(
+                text = "Open →",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = ext.tealAccent
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            pathway.stageSummaries.forEach { stage ->
+                MetricPillBadge(
+                    label = "${stage.stage.shortLabel}: ${stage.masteredLessons}/${stage.totalLessons}",
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (rec?.lesson != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = { onStartRecommendedLesson(rec.lesson.subtopic.id, rec.targetAiStep) },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dashboard_pathway_next_lesson_btn")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "NEXT RECOMMENDED · ${rec.reason.badge.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = rec.headline,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = rec.ctaLabel,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

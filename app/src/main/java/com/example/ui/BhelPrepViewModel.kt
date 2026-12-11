@@ -17,6 +17,8 @@ import com.example.data.mastery.OverallMasterySummary
 import com.example.data.mastery.SubtopicMasterySnapshot
 import com.example.data.mastery.TopicMasteryEngine
 import com.example.data.mastery.TopicMasterySnapshot
+import com.example.data.pathway.BeginnerToBhelPathwayEngine
+import com.example.data.pathway.ElectricalPathwaySnapshot
 import com.example.data.model.AiTeacherProgressEntity
 import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.BhelSubjects
@@ -64,6 +66,7 @@ enum class HomeWorkspaceTab(val label: String) {
 }
 
 enum class LearnWorkspaceSection(val label: String) {
+    PATHWAY("Pathway"),
     LEARN("Learn"),
     FORMULA_BOOK("Formula Book"),
     NOTES("Notes"),
@@ -160,7 +163,9 @@ data class BhelUiState(
     // Topic Mastery System (5 states + retention + next recommended action per subtopic & topic)
     val subtopicMasteryById: Map<String, SubtopicMasterySnapshot> = emptyMap(),
     val topicMasteryById: Map<String, TopicMasterySnapshot> = emptyMap(),
-    val overallMastery: OverallMasterySummary = OverallMasterySummary()
+    val overallMastery: OverallMasterySummary = OverallMasterySummary(),
+    // Complete Beginner-to-BHEL 11-Topic Electrical Learning Pathway
+    val electricalPathway: ElectricalPathwaySnapshot = ElectricalPathwaySnapshot()
 )
 
 private data class BaseLocalData(
@@ -642,6 +647,16 @@ class BhelPrepViewModel(
             practiceAttempts = attempts
         )
 
+        val electricalPathwaySnapshot = BeginnerToBhelPathwayEngine.compute(
+            topics = topics,
+            subtopics = subtopics,
+            subtopicMasteryById = subMasteryMap,
+            topicMasteryById = topicMasteryMap,
+            unresolvedWeakConcepts = aiWeakConcepts,
+            practiceAttempts = attempts,
+            dailyTargetMinutes = prefs.dailyTargetMinutes
+        )
+
         BhelUiState(
             isLoading = false,
             preferences = prefs,
@@ -682,7 +697,8 @@ class BhelPrepViewModel(
             analytics = analyticsSnapshot,
             subtopicMasteryById = subMasteryMap,
             topicMasteryById = topicMasteryMap,
-            overallMastery = overallMasterySummary
+            overallMastery = overallMasterySummary,
+            electricalPathway = electricalPathwaySnapshot
         )
     }.stateIn(
         scope = viewModelScope,
@@ -914,9 +930,16 @@ class BhelPrepViewModel(
         }
     }
 
-    // Learn & Syllabus 3-level navigation (Subjects -> Topics -> Subtopic Page)
+    // Learn & Syllabus 3-level navigation (Pathway / Subjects -> Topics -> Subtopic Page)
     fun setLearnWorkspaceSection(section: LearnWorkspaceSection) {
         _activeLearnSection.value = section
+    }
+
+    fun openLearningPathway() {
+        _selectedSubjectForLearn.value = null
+        _selectedTopicForLearn.value = null
+        _selectedSubtopicForLearn.value = null
+        _activeLearnSection.value = LearnWorkspaceSection.PATHWAY
     }
 
     fun openSubjectInLearn(subject: String?) {

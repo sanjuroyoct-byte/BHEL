@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -183,6 +184,21 @@ fun LearnScreen(
             contentAlignment = Alignment.TopCenter
         ) {
             when (activeSection) {
+                LearnWorkspaceSection.PATHWAY -> LearningPathwayScreen(
+                    pathway = uiState.electricalPathway,
+                    onOpenSubtopicLesson = { subId ->
+                        val sub = uiState.allSubtopics.firstOrNull { it.id == subId }
+                        if (sub != null) {
+                            onSelectTopic(sub.topicId)
+                            onSelectSubtopic(sub.id)
+                        }
+                    },
+                    onToggleSubtopicCompleted = onToggleSubtopicCompleted,
+                    onOpenAiTeacherAction = onOpenAiTeacherAction,
+                    onOpenFormulaBook = { onSelectSection(LearnWorkspaceSection.FORMULA_BOOK) },
+                    onPracticeElectrical = { onPracticeSubject(BhelSubjects.ELECTRICAL_ENGINEERING) }
+                )
+
                 LearnWorkspaceSection.LEARN -> LearnSubjectsOverviewContent(
                     uiState = uiState,
                     onSelectSubject = onSelectSubject,
@@ -191,7 +207,8 @@ fun LearnScreen(
                     onToggleSubtopicCompleted = onToggleSubtopicCompleted,
                     onToggleSubtopicBookmark = onToggleSubtopicBookmark,
                     onOpenAiTeacher = { onOpenAiTeacher(null) },
-                    onOpenAiTeacherAction = onOpenAiTeacherAction
+                    onOpenAiTeacherAction = onOpenAiTeacherAction,
+                    onOpenPathway = { onSelectSection(LearnWorkspaceSection.PATHWAY) }
                 )
 
                 LearnWorkspaceSection.FORMULA_BOOK -> FormulaBookSection(
@@ -235,12 +252,14 @@ private fun LearnWorkspaceSwitcherBar(
             items(LearnWorkspaceSection.entries) { section ->
                 val selected = section == activeSection
                 val icon = when (section) {
+                    LearnWorkspaceSection.PATHWAY -> Icons.Filled.Timeline
                     LearnWorkspaceSection.LEARN -> Icons.Filled.MenuBook
                     LearnWorkspaceSection.FORMULA_BOOK -> Icons.Filled.Functions
                     LearnWorkspaceSection.NOTES -> Icons.Filled.EditNote
                     LearnWorkspaceSection.REVISION -> Icons.Filled.Flag
                 }
                 val badgeSuffix = when (section) {
+                    LearnWorkspaceSection.PATHWAY -> " (11)"
                     LearnWorkspaceSection.NOTES -> if (bookmarkedAndNotesCount > 0) " ($bookmarkedAndNotesCount)" else ""
                     LearnWorkspaceSection.REVISION -> if (revisionDueCount > 0) " ($revisionDueCount)" else ""
                     else -> ""
@@ -287,7 +306,8 @@ private fun LearnSubjectsOverviewContent(
     onToggleSubtopicCompleted: (SyllabusSubtopicEntity) -> Unit,
     onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit,
     onOpenAiTeacher: () -> Unit,
-    onOpenAiTeacherAction: (String, Int) -> Unit
+    onOpenAiTeacherAction: (String, Int) -> Unit,
+    onOpenPathway: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
@@ -364,6 +384,50 @@ private fun LearnSubjectsOverviewContent(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Launch Personal AI Teacher",
                         tint = ext.tealAccent
+                    )
+                }
+            }
+        }
+
+        item(key = "learn_pathway_banner") {
+            val ext = BhelTheme.extendedColors
+            val pw = uiState.electricalPathway
+            Surface(
+                onClick = onOpenPathway,
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("learn_open_pathway_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Timeline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "BEGINNER-TO-BHEL PATHWAY (11 TOPICS)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "${pw.masteredLessons}/${pw.totalLessons} mastered · Prerequisite order, Beginner→Exam stages, formulas & numericals.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Open Beginner-to-BHEL Pathway",
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
