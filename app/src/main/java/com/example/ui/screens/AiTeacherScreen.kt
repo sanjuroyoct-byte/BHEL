@@ -89,6 +89,7 @@ import com.example.ui.components.MetricPillBadge
 import com.example.ui.theme.BhelTheme
 import com.example.ui.theme.MonoFontFamily
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiTeacherScreen(
     bhelUiState: BhelUiState,
