@@ -53,7 +53,9 @@ jobs:
             --tests "com.example.ExamScoringEngineTest" \
             --tests "com.example.PerformanceAnalyticsEngineTest" \
             --tests "com.example.Stage7ReliabilityTest" \
-            --tests "com.example.Step8QaAuditTest"
+            --tests "com.example.Step8QaAuditTest" \
+            --tests "com.example.AiTeacherEngineTest" \
+            --tests "com.example.TopicMasteryEngineTest"
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug

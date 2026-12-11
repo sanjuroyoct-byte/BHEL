@@ -13,6 +13,12 @@ import com.example.data.cloud.NetworkMonitor
 import com.example.data.cloud.friendlyCloudErrorMessage
 import com.example.data.exam.ExamScoreReport
 import com.example.data.exam.ExamScoringEngine
+import com.example.data.mastery.OverallMasterySummary
+import com.example.data.mastery.SubtopicMasterySnapshot
+import com.example.data.mastery.TopicMasteryEngine
+import com.example.data.mastery.TopicMasterySnapshot
+import com.example.data.model.AiTeacherProgressEntity
+import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.BhelSubjects
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestBlueprint
@@ -150,7 +156,11 @@ data class BhelUiState(
     val weeklyTestDays: List<Int> = emptyList(),
     val topicPracticeScores: Map<String, Pair<Int, Int>> = emptyMap(),
     // Stage 6 Student Performance Analytics
-    val analytics: PerformanceAnalyticsSnapshot = PerformanceAnalyticsSnapshot()
+    val analytics: PerformanceAnalyticsSnapshot = PerformanceAnalyticsSnapshot(),
+    // Topic Mastery System (5 states + retention + next recommended action per subtopic & topic)
+    val subtopicMasteryById: Map<String, SubtopicMasterySnapshot> = emptyMap(),
+    val topicMasteryById: Map<String, TopicMasterySnapshot> = emptyMap(),
+    val overallMastery: OverallMasterySummary = OverallMasterySummary()
 )
 
 private data class BaseLocalData(
@@ -168,7 +178,9 @@ private data class AssessmentAndPlannerData(
 
 private data class AnalyticsLocalData(
     val studyLogs: List<StudySessionLogEntity>,
-    val mistakes: List<MistakeNoteEntity>
+    val mistakes: List<MistakeNoteEntity>,
+    val aiProgress: List<AiTeacherProgressEntity>,
+    val aiWeakConcepts: List<AiWeakConceptEntity>
 )
 
 class BhelPrepViewModel(
@@ -283,6 +295,10 @@ class BhelPrepViewModel(
         }
     }
 
+    fun notifyExternalLocalChange() {
+        markLocalChangeForCloudSync()
+    }
+
     private fun markLocalChangeForCloudSync() {
         _syncUiState.update {
             it.copy(
@@ -346,6 +362,8 @@ class BhelPrepViewModel(
                         mockResults = localSnapshot.mockResults,
                         mistakeNotes = localSnapshot.mistakeNotes,
                         studyLogs = localSnapshot.studyLogs,
+                        aiTeacherProgress = localSnapshot.aiTeacherProgress,
+                        aiWeakConcepts = localSnapshot.aiWeakConcepts,
                         existingCloud = cloudSnapshot
                     )
                     val uploadedCount = pushResult.getOrElse { error ->
@@ -482,9 +500,11 @@ class BhelPrepViewModel(
 
     private val analyticsLocalFlow = combine(
         repository.studySessionLogsFlow,
-        repository.mistakeNotesFlow
-    ) { logs, mistakes ->
-        AnalyticsLocalData(logs, mistakes)
+        repository.mistakeNotesFlow,
+        repository.aiTeacherProgressFlow,
+        repository.aiWeakConceptsFlow
+    ) { logs, mistakes, aiProgress, aiWeak ->
+        AnalyticsLocalData(logs, mistakes, aiProgress, aiWeak)
     }
 
     val uiState: StateFlow<BhelUiState> = combine(
@@ -501,6 +521,8 @@ class BhelPrepViewModel(
         val plannerTasks = extra.plannerTasks
         val studyLogs = analyticsLocal.studyLogs
         val mistakes = analyticsLocal.mistakes
+        val aiProgress = analyticsLocal.aiProgress
+        val aiWeakConcepts = analyticsLocal.aiWeakConcepts
 
         val todayEpochDay = currentEpochDay()
         val daysLeft = max(0, (prefs.targetExamEpochDay - todayEpochDay).toInt())
@@ -612,6 +634,14 @@ class BhelPrepViewModel(
             allQuestions = repository.allQuestions
         )
 
+        val (subMasteryMap, topicMasteryMap, overallMasterySummary) = TopicMasteryEngine.computeAll(
+            topics = topics,
+            subtopics = subtopics,
+            aiProgressList = aiProgress,
+            weakConcepts = aiWeakConcepts,
+            practiceAttempts = attempts
+        )
+
         BhelUiState(
             isLoading = false,
             preferences = prefs,
@@ -649,7 +679,10 @@ class BhelPrepViewModel(
             weakRevisionTasksCount = weakRevCount,
             weeklyTestDays = weeklyTestDays,
             topicPracticeScores = topicPracticeScores,
-            analytics = analyticsSnapshot
+            analytics = analyticsSnapshot,
+            subtopicMasteryById = subMasteryMap,
+            topicMasteryById = topicMasteryMap,
+            overallMastery = overallMasterySummary
         )
     }.stateIn(
         scope = viewModelScope,

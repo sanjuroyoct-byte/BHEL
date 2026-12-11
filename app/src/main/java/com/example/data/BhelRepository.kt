@@ -6,6 +6,11 @@ import com.example.data.backup.BhelBackupPayload
 import com.example.data.cloud.CloudFullSnapshot
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
+import com.example.data.mastery.TopicMasteryEngine
+import com.example.data.mastery.UniqueTestEvaluation
+import com.example.data.model.AiTeacherMasteryRules
+import com.example.data.model.AiTeacherProgressEntity
+import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.BhelSubjects
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestBlueprint
@@ -40,6 +45,8 @@ class BhelRepository(
     private val plannerTaskDao = database.plannerTaskDao()
     private val studySessionLogDao = database.studySessionLogDao()
     private val mistakeNoteDao = database.mistakeNoteDao()
+    private val aiTeacherProgressDao = database.aiTeacherProgressDao()
+    private val aiWeakConceptDao = database.aiWeakConceptDao()
 
     val studyBlocksFlow: Flow<List<StudyBlockEntity>> = studyBlockDao.observeAllBlocks()
     val syllabusTopicsFlow: Flow<List<SyllabusTopicEntity>> = syllabusDao.observeAllTopics()
@@ -49,6 +56,8 @@ class BhelRepository(
     val plannerTasksFlow: Flow<List<PlannerTaskEntity>> = plannerTaskDao.observeAllTasks()
     val studySessionLogsFlow: Flow<List<StudySessionLogEntity>> = studySessionLogDao.observeAllLogs()
     val mistakeNotesFlow: Flow<List<MistakeNoteEntity>> = mistakeNoteDao.observeAllMistakes()
+    val aiTeacherProgressFlow: Flow<List<AiTeacherProgressEntity>> = aiTeacherProgressDao.observeAllProgress()
+    val aiWeakConceptsFlow: Flow<List<AiWeakConceptEntity>> = aiWeakConceptDao.observeAllWeakConcepts()
     val preferencesFlow: Flow<UserPreferences> = prefsRepo.preferencesFlow
 
     val allQuestions: List<PracticeQuestion> = BhelSeedContent.questionBank
@@ -618,6 +627,430 @@ class BhelRepository(
 
     suspend fun setLastSyncedEpochMillis(millis: Long) = prefsRepo.setLastSyncedEpochMillis(millis)
 
+    // --- Personal AI Teacher Persistence (Offline-First + Weak Concept Integration) ---
+
+    suspend fun saveAiTeacherStepProgress(
+        subtopic: SyllabusSubtopicEntity,
+        stepNumber: Int,
+        markStepCompleted: Boolean,
+        dayKey: String,
+        epochDay: Long,
+        studyMinutesToLog: Int = 0
+    ): AiTeacherProgressEntity {
+        val now = System.currentTimeMillis()
+        val safeStep = stepNumber.coerceIn(1, AiTeacherMasteryRules.TOTAL_STEPS)
+        val existing = aiTeacherProgressDao.getBySubtopicId(subtopic.id)
+        val updatedCsv = if (markStepCompleted) {
+            AiTeacherMasteryRules.addCompletedStep(existing?.completedStepsCsv.orEmpty(), safeStep)
+        } else {
+            existing?.completedStepsCsv.orEmpty()
+        }
+        val parsedSteps = AiTeacherMasteryRules.parseCompletedSteps(updatedCsv)
+        val lessonNowDone = (existing?.lessonCompleted == true) ||
+            (markStepCompleted && safeStep == 8) ||
+            (parsedSteps.count { it in 1..8 } >= 8)
+        val updated = (existing ?: AiTeacherProgressEntity(
+            subtopicId = subtopic.id,
+            topicId = subtopic.topicId,
+            subject = subtopic.subject
+        )).copy(
+            currentStep = safeStep,
+            completedStepsCsv = updatedCsv,
+            lessonCompleted = lessonNowDone,
+            lastStudiedMillis = now
+        )
+        aiTeacherProgressDao.upsert(updated)
+        prefsRepo.setLastTopicId(subtopic.topicId)
+        if (studyMinutesToLog > 0) {
+            studySessionLogDao.insertLog(
+                StudySessionLogEntity(
+                    dayKey = dayKey,
+                    epochDay = epochDay,
+                    minutesStudied = studyMinutesToLog.coerceIn(1, 120),
+                    subject = subtopic.subject,
+                    topicId = subtopic.topicId,
+                    source = "AI_TEACHER",
+                    referenceId = "ai_${subtopic.id}_s$safeStep",
+                    timestampMillis = now
+                )
+            )
+        }
+        return updated
+    }
+
+    suspend fun recordAiQuizQuestionOutcome(
+        subtopic: SyllabusSubtopicEntity,
+        isExamLevel: Boolean,
+        isCorrect: Boolean,
+        questionIndex: Int,
+        conceptTitle: String,
+        mistakeSummary: String,
+        remedialTip: String,
+        currentStudyDay: Int
+    ): AiTeacherProgressEntity {
+        val now = System.currentTimeMillis()
+        val existing = aiTeacherProgressDao.getBySubtopicId(subtopic.id) ?: AiTeacherProgressEntity(
+            subtopicId = subtopic.id,
+            topicId = subtopic.topicId,
+            subject = subtopic.subject
+        )
+        val stepNum = if (isExamLevel) 10 else 9
+        val nextAttempted = (questionIndex + 1).coerceIn(1, AiTeacherMasteryRules.QUESTIONS_PER_QUIZ_STEP)
+        val nextEasyAttempted = if (!isExamLevel) max(existing.easyAttemptedCount, nextAttempted) else existing.easyAttemptedCount
+        val nextEasyCorrect = if (!isExamLevel && isCorrect) (existing.easyCorrectCount + 1).coerceAtMost(5) else existing.easyCorrectCount
+        val nextExamAttempted = if (isExamLevel) max(existing.examAttemptedCount, nextAttempted) else existing.examAttemptedCount
+        val nextExamCorrect = if (isExamLevel && isCorrect) (existing.examCorrectCount + 1).coerceAtMost(5) else existing.examCorrectCount
+        val nextWrongCount = if (!isCorrect) existing.wrongAnswerCount + 1 else existing.wrongAnswerCount
+        val completedCsv = if (nextAttempted >= AiTeacherMasteryRules.QUESTIONS_PER_QUIZ_STEP) {
+            AiTeacherMasteryRules.addCompletedStep(existing.completedStepsCsv, stepNum)
+        } else {
+            existing.completedStepsCsv
+        }
+
+        // Never mark mastered automatically; any wrong answer immediately clears mastered status.
+        val updated = existing.copy(
+            currentStep = stepNum,
+            completedStepsCsv = completedCsv,
+            easyAttemptedCount = nextEasyAttempted,
+            easyCorrectCount = nextEasyCorrect,
+            examAttemptedCount = nextExamAttempted,
+            examCorrectCount = nextExamCorrect,
+            wrongAnswerCount = nextWrongCount,
+            isMastered = if (!isCorrect) false else existing.isMastered,
+            understandingConfirmed = if (!isCorrect) false else existing.understandingConfirmed,
+            lastStudiedMillis = now
+        )
+        aiTeacherProgressDao.upsert(updated)
+
+        if (!isCorrect) {
+            val cleanConcept = conceptTitle.trim().ifBlank { subtopic.title }.take(160)
+            val weakId = AiTeacherMasteryRules.buildWeakConceptId(subtopic.id, cleanConcept)
+            val existingWeak = aiWeakConceptDao.getById(weakId)
+            aiWeakConceptDao.upsert(
+                AiWeakConceptEntity(
+                    id = weakId,
+                    subtopicId = subtopic.id,
+                    topicId = subtopic.topicId,
+                    subject = subtopic.subject,
+                    conceptTitle = cleanConcept,
+                    mistakeSummary = mistakeSummary.trim().take(1000),
+                    remedialTip = remedialTip.trim().take(1500),
+                    mistakeCount = (existingWeak?.mistakeCount ?: 0) + 1,
+                    isResolved = false,
+                    lastUpdatedMillis = now
+                )
+            )
+            // Surface weak concept in existing syllabus + planner revision system (never auto-completes!)
+            subtopicDao.setSubtopicWeak(subtopic.id, true, now)
+            subtopicDao.setSubtopicRevisionDue(subtopic.id, true, now)
+            recalculateTopicFromSubtopics(subtopic.topicId, now)
+            ensureAutoWeakRevisionForTopic(
+                topicId = subtopic.topicId,
+                preferredSubtopicId = subtopic.id,
+                targetDay = currentStudyDay
+            )
+        }
+        return updated
+    }
+
+    suspend fun recordAiRemedialResolved(
+        subtopic: SyllabusSubtopicEntity,
+        weakConceptTitle: String,
+        remedialTip: String
+    ): AiTeacherProgressEntity {
+        val now = System.currentTimeMillis()
+        val cleanConcept = weakConceptTitle.trim().ifBlank { subtopic.title }.take(160)
+        val weakId = AiTeacherMasteryRules.buildWeakConceptId(subtopic.id, cleanConcept)
+        val existingWeak = aiWeakConceptDao.getById(weakId)
+        if (existingWeak != null) {
+            aiWeakConceptDao.upsert(
+                existingWeak.copy(
+                    remedialTip = remedialTip.trim().ifBlank { existingWeak.remedialTip }.take(1500),
+                    isResolved = true,
+                    lastUpdatedMillis = now
+                )
+            )
+        }
+        val existingProg = aiTeacherProgressDao.getBySubtopicId(subtopic.id) ?: AiTeacherProgressEntity(
+            subtopicId = subtopic.id,
+            topicId = subtopic.topicId,
+            subject = subtopic.subject
+        )
+        val updated = existingProg.copy(
+            remedialSolvedCount = existingProg.remedialSolvedCount + 1,
+            lastStudiedMillis = now
+        )
+        aiTeacherProgressDao.upsert(updated)
+        return updated
+    }
+
+    suspend fun resetAiQuizProgressForRetake(subtopic: SyllabusSubtopicEntity, isExamLevel: Boolean) {
+        val now = System.currentTimeMillis()
+        val existing = aiTeacherProgressDao.getBySubtopicId(subtopic.id) ?: return
+        val updated = if (isExamLevel) {
+            existing.copy(examCorrectCount = 0, examAttemptedCount = 0, lastStudiedMillis = now)
+        } else {
+            existing.copy(easyCorrectCount = 0, easyAttemptedCount = 0, lastStudiedMillis = now)
+        }
+        aiTeacherProgressDao.upsert(updated)
+    }
+
+    /**
+     * Evaluates a completed Concept Test (Step 9) or Mastery Test (Step 10) strictly on
+     * NON-REPEATED questions using TopicMasteryEngine.evaluateUniqueTest().
+     *
+     * - Repeated identical questions are excluded from mastery calculation.
+     * - Passing requires >= 80% on at least 4 unique fresh questions.
+     * - On failure (< 80%): identifies weak concept(s), flags Revision Due + needsReteachBeforeRetest.
+     * - On pass (>= 80% in Mastery Test after Lesson + Concept Test): schedules spaced retention review.
+     */
+    suspend fun finalizeAiMasteryTestAttempt(
+        subtopic: SyllabusSubtopicEntity,
+        isMasteryTest: Boolean,
+        questionOutcomes: List<Triple<String, String, Boolean>>, // Triple(questionText, conceptTag, isCorrect)
+        currentStudyDay: Int
+    ): Pair<UniqueTestEvaluation, AiTeacherProgressEntity> {
+        val now = System.currentTimeMillis()
+        val existing = aiTeacherProgressDao.getBySubtopicId(subtopic.id) ?: AiTeacherProgressEntity(
+            subtopicId = subtopic.id,
+            topicId = subtopic.topicId,
+            subject = subtopic.subject
+        )
+
+        val previouslySeen = TopicMasteryEngine.parseHashSet(existing.seenQuestionHashesCsv)
+        val evaluation = TopicMasteryEngine.evaluateUniqueTest(
+            questionTextsAndTags = questionOutcomes,
+            previouslySeenHashes = previouslySeen,
+            passThresholdPercent = if (isMasteryTest) {
+                TopicMasteryEngine.MASTERY_TEST_PASS_PERCENT
+            } else {
+                TopicMasteryEngine.CONCEPT_TEST_PASS_PERCENT
+            }
+        )
+
+        val updatedHashesCsv = TopicMasteryEngine.serializeHashSet(previouslySeen + evaluation.newlySeenHashes)
+        val updatedStems = TopicMasteryEngine.mergeRecentStems(
+            existing.recentQuestionStemsSerialized,
+            evaluation.newlySeenStems
+        )
+
+        val lessonDone = existing.lessonCompleted ||
+            existing.completedSteps.count { it in 1..8 } >= 8 ||
+            subtopic.isCompleted
+
+        val nextConceptAttempts = if (!isMasteryTest) existing.conceptTestAttempts + 1 else existing.conceptTestAttempts
+        val nextConceptBest = if (!isMasteryTest) {
+            max(existing.conceptTestBestScorePercent, evaluation.scorePercent)
+        } else {
+            existing.conceptTestBestScorePercent
+        }
+        val nextConceptPassed = if (!isMasteryTest) {
+            existing.conceptTestPassed || evaluation.passed
+        } else {
+            existing.conceptTestPassed
+        }
+
+        val nextMasteryAttempts = if (isMasteryTest) existing.masteryTestAttempts + 1 else existing.masteryTestAttempts
+        val nextMasteryBest = if (isMasteryTest) {
+            max(existing.masteryTestBestScorePercent, evaluation.scorePercent)
+        } else {
+            existing.masteryTestBestScorePercent
+        }
+        val nextMasteryPassed = if (isMasteryTest) {
+            evaluation.passed && lessonDone && nextConceptPassed
+        } else {
+            existing.masteryTestPassed
+        }
+
+        val unresolvedWeakCount = aiWeakConceptDao.countUnresolvedForSubtopic(subtopic.id)
+        val failedConcept = evaluation.missedConceptTags.firstOrNull().orEmpty()
+            .ifBlank { subtopic.title }
+
+        val didFail = !evaluation.passed
+        val qualifiesMasteredNow = isMasteryTest &&
+            evaluation.passed &&
+            lessonDone &&
+            nextConceptPassed &&
+            unresolvedWeakCount == 0
+
+        val nextRetentionCount = if (qualifiesMasteredNow) {
+            if (existing.masteredAtMillis > 0L) existing.retentionCheckCount + 1 else 0
+        } else {
+            existing.retentionCheckCount
+        }
+        val nextMasteredAt = if (qualifiesMasteredNow) now else if (didFail) 0L else existing.masteredAtMillis
+        val nextRetentionReview = if (qualifiesMasteredNow) {
+            TopicMasteryEngine.computeNextRetentionReviewMillis(now, nextRetentionCount)
+        } else if (didFail) {
+            0L
+        } else {
+            existing.nextRetentionReviewMillis
+        }
+
+        val updated = existing.copy(
+            lessonCompleted = lessonDone,
+            conceptTestPassed = nextConceptPassed,
+            conceptTestBestScorePercent = nextConceptBest,
+            conceptTestAttempts = nextConceptAttempts,
+            masteryTestPassed = if (didFail && isMasteryTest) false else nextMasteryPassed,
+            masteryTestBestScorePercent = nextMasteryBest,
+            masteryTestAttempts = nextMasteryAttempts,
+            seenQuestionHashesCsv = updatedHashesCsv,
+            recentQuestionStemsSerialized = updatedStems,
+            masteredAtMillis = nextMasteredAt,
+            nextRetentionReviewMillis = nextRetentionReview,
+            retentionCheckCount = nextRetentionCount,
+            lastFailedConcept = if (didFail) failedConcept.take(160) else "",
+            needsReteachBeforeRetest = didFail,
+            isMastered = if (didFail) false else existing.isMastered,
+            understandingConfirmed = if (didFail) false else existing.understandingConfirmed,
+            lastStudiedMillis = now
+        )
+        aiTeacherProgressDao.upsert(updated)
+
+        if (didFail) {
+            evaluation.missedConceptTags.ifEmpty { listOf(failedConcept) }.forEach { tag ->
+                val clean = tag.trim().ifBlank { subtopic.title }.take(160)
+                val weakId = AiTeacherMasteryRules.buildWeakConceptId(subtopic.id, clean)
+                val prev = aiWeakConceptDao.getById(weakId)
+                aiWeakConceptDao.upsert(
+                    AiWeakConceptEntity(
+                        id = weakId,
+                        subtopicId = subtopic.id,
+                        topicId = subtopic.topicId,
+                        subject = subtopic.subject,
+                        conceptTitle = clean,
+                        mistakeSummary = "Scored ${evaluation.scorePercent}% on ${if (isMasteryTest) "Mastery Test" else "Concept Test"} (need ≥80% on unique questions).",
+                        remedialTip = "Re-learn $clean with a new analogy, then pass a brand-new test.",
+                        mistakeCount = (prev?.mistakeCount ?: 0) + 1,
+                        isResolved = false,
+                        lastUpdatedMillis = now
+                    )
+                )
+            }
+            subtopicDao.setSubtopicWeak(subtopic.id, true, now)
+            subtopicDao.setSubtopicRevisionDue(subtopic.id, true, now)
+            recalculateTopicFromSubtopics(subtopic.topicId, now)
+            ensureAutoWeakRevisionForTopic(
+                topicId = subtopic.topicId,
+                preferredSubtopicId = subtopic.id,
+                targetDay = currentStudyDay
+            )
+        } else if (qualifiesMasteredNow) {
+            // Clear Revision Due / Weak flags once student passes Mastery Test on fresh questions
+            subtopicDao.setSubtopicRevisionDue(subtopic.id, false, now)
+            subtopicDao.setSubtopicWeak(subtopic.id, false, now)
+            recalculateTopicFromSubtopics(subtopic.topicId, now, clearWeakIfNoWeakSubtopics = true)
+        }
+
+        return evaluation to updated
+    }
+
+    suspend fun markAiReteachCompleted(subtopic: SyllabusSubtopicEntity) {
+        val now = System.currentTimeMillis()
+        val existing = aiTeacherProgressDao.getBySubtopicId(subtopic.id) ?: return
+        aiTeacherProgressDao.upsert(
+            existing.copy(
+                needsReteachBeforeRetest = false,
+                lastStudiedMillis = now
+            )
+        )
+    }
+
+    /**
+     * Handles the student's response to "Did you understand this lesson?".
+     * Strictly enforces AiTeacherMasteryRules: cannot mark mastered unless understanding
+     * has actually been demonstrated in Step 9 & Step 10 with zero unresolved weak concepts.
+     */
+    suspend fun submitAiLessonUnderstandingCheck(
+        subtopic: SyllabusSubtopicEntity,
+        understood: Boolean,
+        currentStudyDay: Int
+    ): Pair<Boolean, String> {
+        val now = System.currentTimeMillis()
+        val existing = aiTeacherProgressDao.getBySubtopicId(subtopic.id) ?: AiTeacherProgressEntity(
+            subtopicId = subtopic.id,
+            topicId = subtopic.topicId,
+            subject = subtopic.subject
+        )
+        val unresolvedCount = aiWeakConceptDao.countUnresolvedForSubtopic(subtopic.id)
+
+        if (!understood) {
+            aiTeacherProgressDao.upsert(
+                existing.copy(
+                    understandingConfirmed = false,
+                    isMastered = false,
+                    lastStudiedMillis = now
+                )
+            )
+            val weakId = AiTeacherMasteryRules.buildWeakConceptId(subtopic.id, "Needs Re-Explanation")
+            val prevWeak = aiWeakConceptDao.getById(weakId)
+            aiWeakConceptDao.upsert(
+                AiWeakConceptEntity(
+                    id = weakId,
+                    subtopicId = subtopic.id,
+                    topicId = subtopic.topicId,
+                    subject = subtopic.subject,
+                    conceptTitle = "${subtopic.title} — Needs Re-Explanation".take(160),
+                    mistakeSummary = "Student requested another explanation after lesson check.",
+                    remedialTip = "Re-learn with fresh analogy and solve 5 easy checks first.",
+                    mistakeCount = (prevWeak?.mistakeCount ?: 0) + 1,
+                    isResolved = false,
+                    lastUpdatedMillis = now
+                )
+            )
+            subtopicDao.setSubtopicWeak(subtopic.id, true, now)
+            subtopicDao.setSubtopicRevisionDue(subtopic.id, true, now)
+            recalculateTopicFromSubtopics(subtopic.topicId, now)
+            ensureAutoWeakRevisionForTopic(
+                topicId = subtopic.topicId,
+                preferredSubtopicId = subtopic.id,
+                targetDay = currentStudyDay
+            )
+            return false to "Saved to Weak Concepts & Revision. Teaching it again differently now!"
+        }
+
+        val allowed = AiTeacherMasteryRules.canMarkMastered(
+            progress = existing,
+            unresolvedWeakConceptsCount = unresolvedCount,
+            studentConfirmedUnderstanding = true
+        )
+        if (!allowed) {
+            val reason = AiTeacherMasteryRules.masteryGateMessage(existing, unresolvedCount)
+                ?: "Demonstrate understanding in Step 9 & Step 10 before marking mastered."
+            aiTeacherProgressDao.upsert(
+                existing.copy(
+                    understandingConfirmed = false,
+                    isMastered = false,
+                    lastStudiedMillis = now
+                )
+            )
+            return false to reason
+        }
+
+        val nextRetentionCount = if (existing.masteredAtMillis > 0L) existing.retentionCheckCount + 1 else 0
+        val nextReviewAt = TopicMasteryEngine.computeNextRetentionReviewMillis(now, nextRetentionCount)
+        aiTeacherProgressDao.upsert(
+            existing.copy(
+                understandingConfirmed = true,
+                isMastered = true,
+                lessonCompleted = true,
+                masteredAtMillis = now,
+                nextRetentionReviewMillis = nextReviewAt,
+                retentionCheckCount = nextRetentionCount,
+                needsReteachBeforeRetest = false,
+                completedStepsCsv = AiTeacherMasteryRules.serializeCompletedSteps((1..10).toSet()),
+                lastStudiedMillis = now
+            )
+        )
+        // Student explicitly demonstrated mastery & confirmed understanding: update subtopic status
+        subtopicDao.setSubtopicCompleted(subtopic.id, true, now)
+        subtopicDao.setSubtopicRevisionDue(subtopic.id, false, now)
+        subtopicDao.setSubtopicWeak(subtopic.id, false, now)
+        recalculateTopicFromSubtopics(subtopic.topicId, now, clearWeakIfNoWeakSubtopics = true)
+        return true to "Mastery confirmed! Spaced retention tracking active (next check in 3 days)."
+    }
+
     // --- Stage 7 Backup, Restore & Offline-First Cloud Sync Snapshots ---
 
     suspend fun getLocalSnapshotForCloud(): LocalSyncSnapshot {
@@ -627,7 +1060,9 @@ class BhelRepository(
             plannerTasks = plannerTaskDao.getAllTasksSnapshot(),
             mockResults = mockTestResultDao.getAllResultsSnapshot(),
             mistakeNotes = mistakeNoteDao.getAllMistakesSnapshot(),
-            studyLogs = studySessionLogDao.getAllLogsSnapshot()
+            studyLogs = studySessionLogDao.getAllLogsSnapshot(),
+            aiTeacherProgress = aiTeacherProgressDao.getAllProgressSnapshot(),
+            aiWeakConcepts = aiWeakConceptDao.getAllWeakConceptsSnapshot()
         )
     }
 
@@ -641,7 +1076,9 @@ class BhelRepository(
             practiceAttempts = practiceAttemptDao.getAllAttemptsSnapshot(),
             mockResults = mockTestResultDao.getAllResultsSnapshot(),
             studyLogs = studySessionLogDao.getAllLogsSnapshot(),
-            mistakeNotes = mistakeNoteDao.getAllMistakesSnapshot()
+            mistakeNotes = mistakeNoteDao.getAllMistakesSnapshot(),
+            aiTeacherProgress = aiTeacherProgressDao.getAllProgressSnapshot(),
+            aiWeakConcepts = aiWeakConceptDao.getAllWeakConceptsSnapshot()
         )
     }
 
@@ -711,6 +1148,16 @@ class BhelRepository(
             mistakeNoteDao.clearAllMistakes()
             if (payload.mistakeNotes.isNotEmpty()) {
                 mistakeNoteDao.insertAll(payload.mistakeNotes)
+            }
+
+            aiTeacherProgressDao.clearAll()
+            if (payload.aiTeacherProgress.isNotEmpty()) {
+                aiTeacherProgressDao.insertAll(payload.aiTeacherProgress)
+            }
+
+            aiWeakConceptDao.clearAll()
+            if (payload.aiWeakConcepts.isNotEmpty()) {
+                aiWeakConceptDao.insertAll(payload.aiWeakConcepts)
             }
         }
         prefsRepo.restorePreferences(payload.preferences)
@@ -897,6 +1344,77 @@ class BhelRepository(
                     mergedCount++
                 }
             }
+            // 7. Merge Personal AI Teacher & Topic Mastery progress
+            val localAiProgById = aiTeacherProgressDao.getAllProgressSnapshot().associateBy { it.subtopicId }
+            snapshot.aiTeacherProgress.forEach { cp ->
+                val local = localAiProgById[cp.id]
+                if (local == null || cp.clientUpdatedAt > local.lastStudiedMillis) {
+                    val unionHashes = TopicMasteryEngine.serializeHashSet(
+                        TopicMasteryEngine.parseHashSet(local?.seenQuestionHashesCsv.orEmpty()) +
+                            TopicMasteryEngine.parseHashSet(cp.seenQuestionHashesCsv)
+                    )
+                    val mergedStems = TopicMasteryEngine.mergeRecentStems(
+                        local?.recentQuestionStemsSerialized.orEmpty(),
+                        TopicMasteryEngine.parseRecentStems(cp.recentQuestionStemsSerialized)
+                    )
+                    aiTeacherProgressDao.upsert(
+                        AiTeacherProgressEntity(
+                            subtopicId = cp.id,
+                            topicId = cp.topicId,
+                            subject = cp.subject,
+                            currentStep = cp.currentStep.toInt().coerceIn(1, 10),
+                            completedStepsCsv = cp.completedStepsCsv,
+                            easyCorrectCount = cp.easyCorrectCount.toInt().coerceIn(0, 20),
+                            easyAttemptedCount = cp.easyAttemptedCount.toInt().coerceIn(0, 20),
+                            examCorrectCount = cp.examCorrectCount.toInt().coerceIn(0, 20),
+                            examAttemptedCount = cp.examAttemptedCount.toInt().coerceIn(0, 20),
+                            wrongAnswerCount = cp.wrongAnswerCount.toInt().coerceAtLeast(0),
+                            remedialSolvedCount = cp.remedialSolvedCount.toInt().coerceAtLeast(0),
+                            understandingConfirmed = cp.understandingConfirmed,
+                            isMastered = cp.mastered,
+                            lastStudiedMillis = cp.clientUpdatedAt,
+                            lessonCompleted = cp.lessonCompleted || (local?.lessonCompleted == true),
+                            conceptTestPassed = cp.conceptTestPassed || (local?.conceptTestPassed == true),
+                            conceptTestBestScorePercent = max(local?.conceptTestBestScorePercent ?: 0, cp.conceptTestBestScorePercent.toInt().coerceIn(0, 100)),
+                            conceptTestAttempts = max(local?.conceptTestAttempts ?: 0, cp.conceptTestAttempts.toInt().coerceAtLeast(0)),
+                            masteryTestPassed = cp.masteryTestPassed,
+                            masteryTestBestScorePercent = max(local?.masteryTestBestScorePercent ?: 0, cp.masteryTestBestScorePercent.toInt().coerceIn(0, 100)),
+                            masteryTestAttempts = max(local?.masteryTestAttempts ?: 0, cp.masteryTestAttempts.toInt().coerceAtLeast(0)),
+                            seenQuestionHashesCsv = unionHashes,
+                            recentQuestionStemsSerialized = mergedStems,
+                            masteredAtMillis = max(local?.masteredAtMillis ?: 0L, cp.masteredAtMillis),
+                            nextRetentionReviewMillis = cp.nextRetentionReviewMillis,
+                            retentionCheckCount = max(local?.retentionCheckCount ?: 0, cp.retentionCheckCount.toInt().coerceAtLeast(0)),
+                            lastFailedConcept = cp.lastFailedConcept,
+                            needsReteachBeforeRetest = cp.needsReteachBeforeRetest
+                        )
+                    )
+                    mergedCount++
+                }
+            }
+
+            // 8. Merge Personal AI Teacher weak concepts
+            val localAiWeakById = aiWeakConceptDao.getAllWeakConceptsSnapshot().associateBy { it.id }
+            snapshot.aiWeakConcepts.forEach { cw ->
+                val local = localAiWeakById[cw.id]
+                if (local == null || cw.clientUpdatedAt > local.lastUpdatedMillis) {
+                    aiWeakConceptDao.upsert(
+                        AiWeakConceptEntity(
+                            id = cw.id,
+                            subtopicId = cw.subtopicId,
+                            topicId = cw.topicId,
+                            subject = cw.subject,
+                            conceptTitle = cw.conceptTitle,
+                            mistakeSummary = cw.mistakeSummary,
+                            remedialTip = cw.remedialTip,
+                            mistakeCount = max(local?.mistakeCount ?: 1, cw.mistakeCount.toInt()),
+                            isResolved = cw.resolved,
+                            lastUpdatedMillis = cw.clientUpdatedAt
+                        )
+                    )
+                    mergedCount++
+                }
+            }
         }
 
         return mergedCount
@@ -910,6 +1428,8 @@ class BhelRepository(
         mockTestResultDao.clearAllResults()
         studySessionLogDao.clearAllLogs()
         mistakeNoteDao.clearAllMistakes()
+        aiTeacherProgressDao.clearAll()
+        aiWeakConceptDao.clearAll()
         prefsRepo.setPlannerStartEpochDay(todayEpochDay)
         prefsRepo.setLastTopicId("ee_01_basic_ee")
         val prefs = prefsRepo.preferencesFlow.first()
@@ -931,5 +1451,7 @@ data class LocalSyncSnapshot(
     val plannerTasks: List<PlannerTaskEntity>,
     val mockResults: List<MockTestResultEntity>,
     val mistakeNotes: List<MistakeNoteEntity>,
-    val studyLogs: List<StudySessionLogEntity>
+    val studyLogs: List<StudySessionLogEntity>,
+    val aiTeacherProgress: List<AiTeacherProgressEntity> = emptyList(),
+    val aiWeakConcepts: List<AiWeakConceptEntity> = emptyList()
 )

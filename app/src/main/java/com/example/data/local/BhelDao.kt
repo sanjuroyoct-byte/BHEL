@@ -5,6 +5,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.example.data.model.AiTeacherProgressEntity
+import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
@@ -241,4 +243,52 @@ interface MistakeNoteDao {
 
     @Query("DELETE FROM mistake_notebook")
     suspend fun clearAllMistakes()
+}
+
+@Dao
+interface AiTeacherProgressDao {
+    @Query("SELECT * FROM ai_teacher_progress ORDER BY lastStudiedMillis DESC")
+    fun observeAllProgress(): Flow<List<AiTeacherProgressEntity>>
+
+    @Query("SELECT * FROM ai_teacher_progress ORDER BY lastStudiedMillis DESC")
+    suspend fun getAllProgressSnapshot(): List<AiTeacherProgressEntity>
+
+    @Query("SELECT * FROM ai_teacher_progress WHERE subtopicId = :subtopicId LIMIT 1")
+    suspend fun getBySubtopicId(subtopicId: String): AiTeacherProgressEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(progress: AiTeacherProgressEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<AiTeacherProgressEntity>)
+
+    @Query("DELETE FROM ai_teacher_progress")
+    suspend fun clearAll()
+}
+
+@Dao
+interface AiWeakConceptDao {
+    @Query("SELECT * FROM ai_weak_concepts ORDER BY isResolved ASC, mistakeCount DESC, lastUpdatedMillis DESC")
+    fun observeAllWeakConcepts(): Flow<List<AiWeakConceptEntity>>
+
+    @Query("SELECT * FROM ai_weak_concepts ORDER BY isResolved ASC, mistakeCount DESC, lastUpdatedMillis DESC")
+    suspend fun getAllWeakConceptsSnapshot(): List<AiWeakConceptEntity>
+
+    @Query("SELECT * FROM ai_weak_concepts WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): AiWeakConceptEntity?
+
+    @Query("SELECT COUNT(*) FROM ai_weak_concepts WHERE subtopicId = :subtopicId AND isResolved = 0")
+    suspend fun countUnresolvedForSubtopic(subtopicId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(concept: AiWeakConceptEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<AiWeakConceptEntity>)
+
+    @Query("UPDATE ai_weak_concepts SET isResolved = 1, lastUpdatedMillis = :timestamp WHERE id = :id")
+    suspend fun markResolved(id: String, timestamp: Long)
+
+    @Query("DELETE FROM ai_weak_concepts")
+    suspend fun clearAll()
 }

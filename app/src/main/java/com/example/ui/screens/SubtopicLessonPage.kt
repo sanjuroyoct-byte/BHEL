@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Calculate
@@ -70,11 +71,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.learning.DiagramType
 import com.example.data.learning.LearningContentEngine
 import com.example.data.learning.LessonMcq
+import com.example.data.mastery.SubtopicMasterySnapshot
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import com.example.ui.components.BhelCard
 import com.example.ui.components.ElectricalDiagramCard
 import com.example.ui.components.FormulaBlock
+import com.example.ui.components.MasteryStateBadge
+import com.example.ui.components.MasteryThreeGateChecklistCard
 import com.example.ui.components.MetricPillBadge
 import com.example.ui.theme.BhelTheme
 import com.example.ui.theme.MonoFontFamily
@@ -84,6 +88,7 @@ fun SubtopicDetailPage(
     topic: SyllabusTopicEntity,
     subtopic: SyllabusSubtopicEntity,
     siblings: List<SyllabusSubtopicEntity>,
+    masterySnapshot: SubtopicMasterySnapshot? = null,
     onBack: () -> Unit,
     onToggleCompleted: () -> Unit,
     onToggleBookmark: () -> Unit,
@@ -91,6 +96,8 @@ fun SubtopicDetailPage(
     onToggleWeak: () -> Unit,
     onSaveNotes: (String) -> Unit,
     onNavigateSibling: (String) -> Unit,
+    onOpenAiTeacher: () -> Unit = {},
+    onOpenMasteryAction: (Int) -> Unit = { onOpenAiTeacher() },
     modifier: Modifier = Modifier
 ) {
     val ext = BhelTheme.extendedColors
@@ -163,7 +170,11 @@ fun SubtopicDetailPage(
                             tint = if (subtopic.isBookmarked) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    StatusBadgePill(status = subtopic.status)
+                    if (masterySnapshot != null) {
+                        MasteryStateBadge(state = masterySnapshot.state)
+                    } else {
+                        StatusBadgePill(status = subtopic.status)
+                    }
                 }
             }
 
@@ -256,6 +267,41 @@ fun SubtopicDetailPage(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Button(
+                        onClick = onOpenAiTeacher,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.tealAccent,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("subtopic_open_ai_teacher_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Teach Me Step-by-Step with Personal AI Teacher",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            if (masterySnapshot != null) {
+                item(key = "subtopic_mastery_tracker") {
+                    MasteryThreeGateChecklistCard(
+                        snapshot = masterySnapshot,
+                        onActionClick = { onOpenMasteryAction(masterySnapshot.nextAction.targetStepNumber) }
+                    )
                 }
             }
 

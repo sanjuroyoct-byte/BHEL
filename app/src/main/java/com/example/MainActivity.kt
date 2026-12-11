@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.BhelRepository
+import com.example.data.ai.configureAppCheck
 import com.example.data.cloud.CloudSyncRepository
 import com.example.data.cloud.NetworkMonitor
 import com.example.data.cloud.attemptAutoSignIn
@@ -32,6 +33,7 @@ import com.example.data.cloud.signOutGoogleAccount
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.ThemeMode
+import com.example.ui.AiTeacherViewModel
 import com.example.ui.BhelAppShell
 import com.example.ui.BhelPrepViewModel
 import com.example.ui.screens.AuthScreen
@@ -43,6 +45,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Configure Firebase App Check with launch intent before any UI, ViewModel, or Firebase call
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             BhelRootApp()
@@ -117,6 +121,23 @@ private fun BhelRootApp() {
                     }
                 }
             )
+            val aiTeacherViewModel: AiTeacherViewModel = viewModel(
+                key = "${user.uid}_ai_teacher",
+                factory = viewModelFactory {
+                    initializer {
+                        val app = checkNotNull(this[APPLICATION_KEY]) {
+                            "APPLICATION_KEY missing from CreationExtras"
+                        }
+                        AiTeacherViewModel(
+                            repository = BhelRepository(
+                                database = BhelDatabase.getInstance(app),
+                                prefsRepo = UserPreferencesRepository(app)
+                            ),
+                            onLocalDataMutated = { prepViewModel.notifyExternalLocalChange() }
+                        )
+                    }
+                }
+            )
             val uiState by prepViewModel.uiState.collectAsStateWithLifecycle()
             val useDarkTheme = when (uiState.preferences.themeMode) {
                 ThemeMode.DARK -> true
@@ -128,12 +149,16 @@ private fun BhelRootApp() {
             BhelPrepTheme(darkTheme = useDarkTheme) {
                 BhelAppShell(
                     viewModel = prepViewModel,
+                    aiTeacherViewModel = aiTeacherViewModel,
                     isDarkTheme = useDarkTheme,
                     onSignOut = {
                         signOutGoogleAccount(
                             credentialManager = credentialManager,
                             scope = scope,
-                            beforeSignOut = { prepViewModel.prepareForSignOut() }
+                            beforeSignOut = {
+                                aiTeacherViewModel.cancelActiveJobs()
+                                prepViewModel.prepareForSignOut()
+                            }
                         )
                     }
                 )

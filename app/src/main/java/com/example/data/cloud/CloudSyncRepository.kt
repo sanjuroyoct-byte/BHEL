@@ -2,6 +2,8 @@ package com.example.data.cloud
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.AiTeacherProgressEntity
+import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
@@ -120,6 +122,20 @@ class CloudSyncRepository(
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                 )
 
+            activePath = "users/$uid/ai_teacher_progress"
+            val aiProgress = userRef.collection("ai_teacher_progress").get().await()
+                .toObjects(
+                    CloudAiTeacherProgress::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+
+            activePath = "users/$uid/ai_weak_concepts"
+            val aiWeakConcepts = userRef.collection("ai_weak_concepts").get().await()
+                .toObjects(
+                    CloudAiWeakConcept::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+
             Result.success(
                 CloudFullSnapshot(
                     profile = profile,
@@ -127,7 +143,9 @@ class CloudSyncRepository(
                     plannerTasks = plannerTasks,
                     mockResults = mockResults,
                     mistakeNotes = mistakeNotes,
-                    studyLogs = studyLogs
+                    studyLogs = studyLogs,
+                    aiTeacherProgress = aiProgress,
+                    aiWeakConcepts = aiWeakConcepts
                 )
             )
         } catch (e: CancellationException) {
@@ -148,6 +166,8 @@ class CloudSyncRepository(
         mockResults: List<MockTestResultEntity>,
         mistakeNotes: List<MistakeNoteEntity>,
         studyLogs: List<StudySessionLogEntity>,
+        aiTeacherProgress: List<AiTeacherProgressEntity> = emptyList(),
+        aiWeakConcepts: List<AiWeakConceptEntity> = emptyList(),
         existingCloud: CloudFullSnapshot
     ): Result<Int> {
         var activePath = "users/$userId"
@@ -443,7 +463,7 @@ class CloudSyncRepository(
                 activePath = docRef.path
                 activeOp = OperationType.CREATE
                 val safeSource = when (log.source) {
-                    "STUDY_BLOCK", "PLANNER_TASK", "MOCK_TEST", "FOCUS_TIMER", "MANUAL_LOG" -> log.source
+                    "STUDY_BLOCK", "PLANNER_TASK", "MOCK_TEST", "FOCUS_TIMER", "MANUAL_LOG", "AI_TEACHER" -> log.source
                     else -> "MANUAL_LOG"
                 }
                 docRef.set(
@@ -461,6 +481,153 @@ class CloudSyncRepository(
                     )
                 ).await()
                 uploadedCount++
+            }
+
+            // 7. Sync Personal AI Teacher & Topic Mastery progress
+            val cloudAiProgById = existingCloud.aiTeacherProgress.associateBy { it.id }
+            val aiProgCol = userRef.collection("ai_teacher_progress")
+            aiTeacherProgress.forEach { prog ->
+                val docId = sanitizeDocId(prog.subtopicId)
+                val existing = cloudAiProgById[docId]
+                val needsPush = existing == null ||
+                    prog.lastStudiedMillis > existing.clientUpdatedAt ||
+                    prog.currentStep.toLong() != existing.currentStep ||
+                    prog.completedStepsCsv != existing.completedStepsCsv ||
+                    prog.isMastered != existing.mastered ||
+                    prog.understandingConfirmed != existing.understandingConfirmed ||
+                    prog.lessonCompleted != existing.lessonCompleted ||
+                    prog.conceptTestPassed != existing.conceptTestPassed ||
+                    prog.conceptTestBestScorePercent.toLong() != existing.conceptTestBestScorePercent ||
+                    prog.masteryTestPassed != existing.masteryTestPassed ||
+                    prog.masteryTestBestScorePercent.toLong() != existing.masteryTestBestScorePercent ||
+                    prog.seenQuestionHashesCsv.take(3000) != existing.seenQuestionHashesCsv ||
+                    prog.retentionCheckCount.toLong() != existing.retentionCheckCount ||
+                    prog.needsReteachBeforeRetest != existing.needsReteachBeforeRetest
+
+                if (needsPush) {
+                    val docRef = aiProgCol.document(docId)
+                    activePath = docRef.path
+                    val clientTs = prog.lastStudiedMillis.coerceAtLeast(nowMillis)
+                    if (existing == null) {
+                        activeOp = OperationType.CREATE
+                        docRef.set(
+                            mapOf(
+                                "topicId" to prog.topicId.take(80).ifBlank { "ee_01_basic" },
+                                "subject" to prog.subject.take(80).ifBlank { "Electrical Engineering" },
+                                "currentStep" to prog.currentStep.coerceIn(1, 10).toLong(),
+                                "completedStepsCsv" to prog.completedStepsCsv.take(60),
+                                "easyCorrectCount" to prog.easyCorrectCount.coerceIn(0, 20).toLong(),
+                                "easyAttemptedCount" to prog.easyAttemptedCount.coerceIn(0, 20).toLong(),
+                                "examCorrectCount" to prog.examCorrectCount.coerceIn(0, 20).toLong(),
+                                "examAttemptedCount" to prog.examAttemptedCount.coerceIn(0, 20).toLong(),
+                                "wrongAnswerCount" to prog.wrongAnswerCount.coerceIn(0, 500).toLong(),
+                                "remedialSolvedCount" to prog.remedialSolvedCount.coerceIn(0, 500).toLong(),
+                                "understandingConfirmed" to prog.understandingConfirmed,
+                                "mastered" to prog.isMastered,
+                                "lessonCompleted" to prog.lessonCompleted,
+                                "conceptTestPassed" to prog.conceptTestPassed,
+                                "conceptTestBestScorePercent" to prog.conceptTestBestScorePercent.coerceIn(0, 100).toLong(),
+                                "conceptTestAttempts" to prog.conceptTestAttempts.coerceIn(0, 500).toLong(),
+                                "masteryTestPassed" to prog.masteryTestPassed,
+                                "masteryTestBestScorePercent" to prog.masteryTestBestScorePercent.coerceIn(0, 100).toLong(),
+                                "masteryTestAttempts" to prog.masteryTestAttempts.coerceIn(0, 500).toLong(),
+                                "seenQuestionHashesCsv" to prog.seenQuestionHashesCsv.take(3000),
+                                "recentQuestionStemsSerialized" to prog.recentQuestionStemsSerialized.take(4000),
+                                "masteredAtMillis" to prog.masteredAtMillis.coerceAtLeast(0L),
+                                "nextRetentionReviewMillis" to prog.nextRetentionReviewMillis.coerceAtLeast(0L),
+                                "retentionCheckCount" to prog.retentionCheckCount.coerceIn(0, 200).toLong(),
+                                "lastFailedConcept" to prog.lastFailedConcept.take(160),
+                                "needsReteachBeforeRetest" to prog.needsReteachBeforeRetest,
+                                "clientUpdatedAt" to clientTs,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    } else {
+                        activeOp = OperationType.UPDATE
+                        docRef.update(
+                            mapOf(
+                                "currentStep" to prog.currentStep.coerceIn(1, 10).toLong(),
+                                "completedStepsCsv" to prog.completedStepsCsv.take(60),
+                                "easyCorrectCount" to prog.easyCorrectCount.coerceIn(0, 20).toLong(),
+                                "easyAttemptedCount" to prog.easyAttemptedCount.coerceIn(0, 20).toLong(),
+                                "examCorrectCount" to prog.examCorrectCount.coerceIn(0, 20).toLong(),
+                                "examAttemptedCount" to prog.examAttemptedCount.coerceIn(0, 20).toLong(),
+                                "wrongAnswerCount" to prog.wrongAnswerCount.coerceIn(0, 500).toLong(),
+                                "remedialSolvedCount" to prog.remedialSolvedCount.coerceIn(0, 500).toLong(),
+                                "understandingConfirmed" to prog.understandingConfirmed,
+                                "mastered" to prog.isMastered,
+                                "lessonCompleted" to prog.lessonCompleted,
+                                "conceptTestPassed" to prog.conceptTestPassed,
+                                "conceptTestBestScorePercent" to prog.conceptTestBestScorePercent.coerceIn(0, 100).toLong(),
+                                "conceptTestAttempts" to prog.conceptTestAttempts.coerceIn(0, 500).toLong(),
+                                "masteryTestPassed" to prog.masteryTestPassed,
+                                "masteryTestBestScorePercent" to prog.masteryTestBestScorePercent.coerceIn(0, 100).toLong(),
+                                "masteryTestAttempts" to prog.masteryTestAttempts.coerceIn(0, 500).toLong(),
+                                "seenQuestionHashesCsv" to prog.seenQuestionHashesCsv.take(3000),
+                                "recentQuestionStemsSerialized" to prog.recentQuestionStemsSerialized.take(4000),
+                                "masteredAtMillis" to prog.masteredAtMillis.coerceAtLeast(0L),
+                                "nextRetentionReviewMillis" to prog.nextRetentionReviewMillis.coerceAtLeast(0L),
+                                "retentionCheckCount" to prog.retentionCheckCount.coerceIn(0, 200).toLong(),
+                                "lastFailedConcept" to prog.lastFailedConcept.take(160),
+                                "needsReteachBeforeRetest" to prog.needsReteachBeforeRetest,
+                                "clientUpdatedAt" to clientTs,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                    uploadedCount++
+                }
+            }
+
+            // 8. Sync Personal AI Teacher weak concepts
+            val cloudWeakById = existingCloud.aiWeakConcepts.associateBy { it.id }
+            val weakCol = userRef.collection("ai_weak_concepts")
+            aiWeakConcepts.forEach { weak ->
+                val docId = sanitizeDocId(weak.id)
+                val existing = cloudWeakById[docId]
+                val needsPush = existing == null ||
+                    weak.lastUpdatedMillis > existing.clientUpdatedAt ||
+                    weak.mistakeCount.toLong() != existing.mistakeCount ||
+                    weak.isResolved != existing.resolved
+
+                if (needsPush) {
+                    val docRef = weakCol.document(docId)
+                    activePath = docRef.path
+                    val clientTs = weak.lastUpdatedMillis.coerceAtLeast(nowMillis)
+                    if (existing == null) {
+                        activeOp = OperationType.CREATE
+                        docRef.set(
+                            mapOf(
+                                "subtopicId" to weak.subtopicId.take(100).ifBlank { "sub_01" },
+                                "topicId" to weak.topicId.take(80).ifBlank { "ee_01_basic" },
+                                "subject" to weak.subject.take(80).ifBlank { "Electrical Engineering" },
+                                "conceptTitle" to weak.conceptTitle.take(160).ifBlank { "Concept" },
+                                "mistakeSummary" to weak.mistakeSummary.take(1000),
+                                "remedialTip" to weak.remedialTip.take(1500),
+                                "mistakeCount" to weak.mistakeCount.coerceIn(1, 500).toLong(),
+                                "resolved" to weak.isResolved,
+                                "clientUpdatedAt" to clientTs,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    } else {
+                        activeOp = OperationType.UPDATE
+                        docRef.update(
+                            mapOf(
+                                "conceptTitle" to weak.conceptTitle.take(160).ifBlank { "Concept" },
+                                "mistakeSummary" to weak.mistakeSummary.take(1000),
+                                "remedialTip" to weak.remedialTip.take(1500),
+                                "mistakeCount" to weak.mistakeCount.coerceIn(1, 500).toLong(),
+                                "resolved" to weak.isResolved,
+                                "clientUpdatedAt" to clientTs,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                    uploadedCount++
+                }
             }
 
             Result.success(uploadedCount)

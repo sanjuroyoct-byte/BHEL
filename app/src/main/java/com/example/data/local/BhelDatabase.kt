@@ -6,6 +6,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.model.AiTeacherProgressEntity
+import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
@@ -24,9 +26,11 @@ import com.example.data.model.SyllabusTopicEntity
         MockTestResultEntity::class,
         PlannerTaskEntity::class,
         StudySessionLogEntity::class,
-        MistakeNoteEntity::class
+        MistakeNoteEntity::class,
+        AiTeacherProgressEntity::class,
+        AiWeakConceptEntity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
 abstract class BhelDatabase : RoomDatabase() {
@@ -38,6 +42,8 @@ abstract class BhelDatabase : RoomDatabase() {
     abstract fun plannerTaskDao(): PlannerTaskDao
     abstract fun studySessionLogDao(): StudySessionLogDao
     abstract fun mistakeNoteDao(): MistakeNoteDao
+    abstract fun aiTeacherProgressDao(): AiTeacherProgressDao
+    abstract fun aiWeakConceptDao(): AiWeakConceptDao
 
     companion object {
         @Volatile
@@ -135,6 +141,68 @@ abstract class BhelDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_teacher_progress` (
+                        `subtopicId` TEXT NOT NULL,
+                        `topicId` TEXT NOT NULL,
+                        `subject` TEXT NOT NULL,
+                        `currentStep` INTEGER NOT NULL,
+                        `completedStepsCsv` TEXT NOT NULL,
+                        `easyCorrectCount` INTEGER NOT NULL,
+                        `easyAttemptedCount` INTEGER NOT NULL,
+                        `examCorrectCount` INTEGER NOT NULL,
+                        `examAttemptedCount` INTEGER NOT NULL,
+                        `wrongAnswerCount` INTEGER NOT NULL,
+                        `remedialSolvedCount` INTEGER NOT NULL,
+                        `understandingConfirmed` INTEGER NOT NULL,
+                        `isMastered` INTEGER NOT NULL,
+                        `lastStudiedMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`subtopicId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_weak_concepts` (
+                        `id` TEXT NOT NULL,
+                        `subtopicId` TEXT NOT NULL,
+                        `topicId` TEXT NOT NULL,
+                        `subject` TEXT NOT NULL,
+                        `conceptTitle` TEXT NOT NULL,
+                        `mistakeSummary` TEXT NOT NULL,
+                        `remedialTip` TEXT NOT NULL,
+                        `mistakeCount` INTEGER NOT NULL,
+                        `isResolved` INTEGER NOT NULL,
+                        `lastUpdatedMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN lessonCompleted INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN conceptTestPassed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN conceptTestBestScorePercent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN conceptTestAttempts INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN masteryTestPassed INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN masteryTestBestScorePercent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN masteryTestAttempts INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN seenQuestionHashesCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN recentQuestionStemsSerialized TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN masteredAtMillis INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN nextRetentionReviewMillis INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN retentionCheckCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN lastFailedConcept TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE ai_teacher_progress ADD COLUMN needsReteachBeforeRetest INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): BhelDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -147,7 +215,9 @@ abstract class BhelDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

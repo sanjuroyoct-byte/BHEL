@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Pause
@@ -85,7 +86,9 @@ import com.example.ui.BhelUiState
 import com.example.ui.components.BhelCard
 import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.LinearMeterBar
+import com.example.ui.components.MasteryFiveStatePillRow
 import com.example.ui.components.MetricPillBadge
+import com.example.ui.components.NextRecommendedActionStrip
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatMiniCard
 import com.example.ui.theme.BhelTheme
@@ -115,6 +118,10 @@ fun DashboardScreen(
     onCyclePlannerRevision: (PlannerTaskEntity) -> Unit,
     onStartPlannerTimer: (PlannerTaskEntity) -> Unit,
     onUpdateDailyStudyMinutes: (Int) -> Unit,
+    aiMasteredCount: Int = 0,
+    aiWeakConceptsCount: Int = 0,
+    onOpenAiTeacher: () -> Unit = {},
+    onOpenAiTeacherAction: (String, Int) -> Unit = { _, _ -> onOpenAiTeacher() },
     modifier: Modifier = Modifier
 ) {
     var showAddBlockDialog by remember { mutableStateOf(false) }
@@ -140,6 +147,16 @@ fun DashboardScreen(
                     onContinueLearning = {
                         uiState.continueTopic?.let { onContinueLearning(it.id) } ?: onOpenLearnTab()
                     }
+                )
+            }
+
+            // 1b. MY PERSONAL AI TEACHER & Topic Mastery Quick-Launch Card
+            item(key = "personal_ai_teacher_card") {
+                PersonalAiTeacherDashboardCard(
+                    overallMastery = uiState.overallMastery,
+                    weakConceptsCount = aiWeakConceptsCount,
+                    onOpenAiTeacher = onOpenAiTeacher,
+                    onOpenAiTeacherAction = onOpenAiTeacherAction
                 )
             }
 
@@ -1025,6 +1042,121 @@ private fun AddStudyBlockDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun PersonalAiTeacherDashboardCard(
+    overallMastery: com.example.data.mastery.OverallMasterySummary,
+    weakConceptsCount: Int,
+    onOpenAiTeacher: () -> Unit,
+    onOpenAiTeacherAction: (String, Int) -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    Surface(
+        onClick = onOpenAiTeacher,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.2.dp, ext.tealAccent.copy(alpha = 0.55f)),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("open_ai_teacher_dashboard_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            ext.tealSurface.copy(alpha = 0.65f),
+                            MaterialTheme.colorScheme.surface
+                        )
+                    )
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(ext.tealAccent.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = ext.tealAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "MY PERSONAL AI TEACHER · MASTERY SYSTEM",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp
+                        ),
+                        color = ext.tealAccent
+                    )
+                    Text(
+                        text = "Lesson → Concept Test → Mastery Test (≥80%)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+
+            MasteryFiveStatePillRow(
+                notStartedCount = overallMastery.notStartedCount,
+                learningCount = overallMastery.learningCount,
+                practisingCount = overallMastery.practisingCount,
+                revisionDueCount = overallMastery.revisionDueCount,
+                masteredCount = overallMastery.masteredCount
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MetricPillBadge(
+                    label = "Avg Retention ${overallMastery.averageRetentionPercent}%",
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (weakConceptsCount > 0) {
+                    MetricPillBadge(
+                        label = "$weakConceptsCount Weak Concepts",
+                        containerColor = ext.warning.copy(alpha = 0.16f),
+                        contentColor = ext.warning
+                    )
+                }
+            }
+
+            val topAction = overallMastery.topRecommendedAction
+            if (topAction != null) {
+                val actionWithSubtopic = if (overallMastery.topRecommendedSubtopicTitle.isNotBlank()) {
+                    topAction.copy(
+                        headline = "${overallMastery.topRecommendedSubtopicTitle}: ${topAction.headline}"
+                    )
+                } else {
+                    topAction
+                }
+                NextRecommendedActionStrip(
+                    action = actionWithSubtopic,
+                    compact = true,
+                    onActionClick = {
+                        onOpenAiTeacherAction(topAction.targetSubtopicId, topAction.targetStepNumber)
+                    }
+                )
+            }
+        }
+    }
 }
 
 private fun formatMinutesShort(minutes: Int): String {

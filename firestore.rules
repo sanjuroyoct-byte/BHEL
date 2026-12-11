@@ -125,9 +125,55 @@ service cloud.firestore {
              data.minutesStudied is int && data.minutesStudied >= 1 && data.minutesStudied <= 720 &&
              data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
              data.topicId is string && data.topicId.size() <= 80 &&
-             data.source in ['STUDY_BLOCK', 'PLANNER_TASK', 'MOCK_TEST', 'FOCUS_TIMER', 'MANUAL_LOG'] &&
+             data.source in ['STUDY_BLOCK', 'PLANNER_TASK', 'MOCK_TEST', 'FOCUS_TIMER', 'MANUAL_LOG', 'AI_TEACHER'] &&
              data.referenceId is string && data.referenceId.size() <= 120 &&
              data.clientTimestampMillis is int && data.clientTimestampMillis >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiTeacherProgressSync(data) {
+      return data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 80 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.currentStep is int && data.currentStep >= 1 && data.currentStep <= 10 &&
+             data.completedStepsCsv is string && data.completedStepsCsv.size() <= 60 &&
+             data.easyCorrectCount is int && data.easyCorrectCount >= 0 && data.easyCorrectCount <= 20 &&
+             data.easyAttemptedCount is int && data.easyAttemptedCount >= 0 && data.easyAttemptedCount <= 20 &&
+             data.examCorrectCount is int && data.examCorrectCount >= 0 && data.examCorrectCount <= 20 &&
+             data.examAttemptedCount is int && data.examAttemptedCount >= 0 && data.examAttemptedCount <= 20 &&
+             data.wrongAnswerCount is int && data.wrongAnswerCount >= 0 && data.wrongAnswerCount <= 500 &&
+             data.remedialSolvedCount is int && data.remedialSolvedCount >= 0 && data.remedialSolvedCount <= 500 &&
+             data.understandingConfirmed is bool &&
+             data.mastered is bool &&
+             (!('lessonCompleted' in data) || data.lessonCompleted is bool) &&
+             (!('conceptTestPassed' in data) || data.conceptTestPassed is bool) &&
+             (!('conceptTestBestScorePercent' in data) || (data.conceptTestBestScorePercent is int && data.conceptTestBestScorePercent >= 0 && data.conceptTestBestScorePercent <= 100)) &&
+             (!('conceptTestAttempts' in data) || (data.conceptTestAttempts is int && data.conceptTestAttempts >= 0 && data.conceptTestAttempts <= 500)) &&
+             (!('masteryTestPassed' in data) || data.masteryTestPassed is bool) &&
+             (!('masteryTestBestScorePercent' in data) || (data.masteryTestBestScorePercent is int && data.masteryTestBestScorePercent >= 0 && data.masteryTestBestScorePercent <= 100)) &&
+             (!('masteryTestAttempts' in data) || (data.masteryTestAttempts is int && data.masteryTestAttempts >= 0 && data.masteryTestAttempts <= 500)) &&
+             (!('seenQuestionHashesCsv' in data) || (data.seenQuestionHashesCsv is string && data.seenQuestionHashesCsv.size() <= 3000)) &&
+             (!('recentQuestionStemsSerialized' in data) || (data.recentQuestionStemsSerialized is string && data.recentQuestionStemsSerialized.size() <= 4000)) &&
+             (!('masteredAtMillis' in data) || (data.masteredAtMillis is int && data.masteredAtMillis >= 0)) &&
+             (!('nextRetentionReviewMillis' in data) || (data.nextRetentionReviewMillis is int && data.nextRetentionReviewMillis >= 0)) &&
+             (!('retentionCheckCount' in data) || (data.retentionCheckCount is int && data.retentionCheckCount >= 0 && data.retentionCheckCount <= 200)) &&
+             (!('lastFailedConcept' in data) || (data.lastFailedConcept is string && data.lastFailedConcept.size() <= 160)) &&
+             (!('needsReteachBeforeRetest' in data) || data.needsReteachBeforeRetest is bool) &&
+             data.clientUpdatedAt is int && data.clientUpdatedAt >= 0 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiWeakConceptSync(data) {
+      return data.subtopicId is string && data.subtopicId.size() >= 1 && data.subtopicId.size() <= 100 &&
+             data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 80 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.conceptTitle is string && data.conceptTitle.size() >= 1 && data.conceptTitle.size() <= 160 &&
+             data.mistakeSummary is string && data.mistakeSummary.size() <= 1000 &&
+             data.remedialTip is string && data.remedialTip.size() <= 1500 &&
+             data.mistakeCount is int && data.mistakeCount >= 1 && data.mistakeCount <= 500 &&
+             data.resolved is bool &&
+             data.clientUpdatedAt is int && data.clientUpdatedAt >= 0 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -328,6 +374,89 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(logKey);
+      }
+
+      // Personal AI Teacher & Topic Mastery progress subcollection
+      match /ai_teacher_progress/{subtopicId} {
+        allow get: if isOwner(userId) && isValidId(subtopicId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(subtopicId) &&
+                         isValidAiTeacherProgressSync(incoming()) &&
+                         incoming().keys().hasAll([
+                           'topicId', 'subject', 'currentStep', 'completedStepsCsv',
+                           'easyCorrectCount', 'easyAttemptedCount', 'examCorrectCount',
+                           'examAttemptedCount', 'wrongAnswerCount', 'remedialSolvedCount',
+                           'understandingConfirmed', 'mastered', 'clientUpdatedAt',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'topicId', 'subject', 'currentStep', 'completedStepsCsv',
+                           'easyCorrectCount', 'easyAttemptedCount', 'examCorrectCount',
+                           'examAttemptedCount', 'wrongAnswerCount', 'remedialSolvedCount',
+                           'understandingConfirmed', 'mastered',
+                           'lessonCompleted', 'conceptTestPassed', 'conceptTestBestScorePercent',
+                           'conceptTestAttempts', 'masteryTestPassed', 'masteryTestBestScorePercent',
+                           'masteryTestAttempts', 'seenQuestionHashesCsv', 'recentQuestionStemsSerialized',
+                           'masteredAtMillis', 'nextRetentionReviewMillis', 'retentionCheckCount',
+                           'lastFailedConcept', 'needsReteachBeforeRetest',
+                           'clientUpdatedAt', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(subtopicId) &&
+                         isValidAiTeacherProgressSync(incoming()) &&
+                         incoming().topicId == existing().topicId &&
+                         incoming().subject == existing().subject &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'currentStep', 'completedStepsCsv', 'easyCorrectCount',
+                           'easyAttemptedCount', 'examCorrectCount', 'examAttemptedCount',
+                           'wrongAnswerCount', 'remedialSolvedCount', 'understandingConfirmed',
+                           'mastered',
+                           'lessonCompleted', 'conceptTestPassed', 'conceptTestBestScorePercent',
+                           'conceptTestAttempts', 'masteryTestPassed', 'masteryTestBestScorePercent',
+                           'masteryTestAttempts', 'seenQuestionHashesCsv', 'recentQuestionStemsSerialized',
+                           'masteredAtMillis', 'nextRetentionReviewMillis', 'retentionCheckCount',
+                           'lastFailedConcept', 'needsReteachBeforeRetest',
+                           'clientUpdatedAt', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(subtopicId);
+      }
+
+      // Personal AI Teacher weak concepts subcollection
+      match /ai_weak_concepts/{conceptId} {
+        allow get: if isOwner(userId) && isValidId(conceptId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(conceptId) &&
+                         isValidAiWeakConceptSync(incoming()) &&
+                         incoming().keys().hasAll([
+                           'subtopicId', 'topicId', 'subject', 'conceptTitle',
+                           'mistakeSummary', 'remedialTip', 'mistakeCount',
+                           'resolved', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'subtopicId', 'topicId', 'subject', 'conceptTitle',
+                           'mistakeSummary', 'remedialTip', 'mistakeCount',
+                           'resolved', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+                         ]);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(conceptId) &&
+                         isValidAiWeakConceptSync(incoming()) &&
+                         incoming().subtopicId == existing().subtopicId &&
+                         incoming().topicId == existing().topicId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'conceptTitle', 'mistakeSummary', 'remedialTip',
+                           'mistakeCount', 'resolved', 'clientUpdatedAt', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(conceptId);
       }
     }
   }

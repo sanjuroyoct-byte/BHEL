@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
@@ -81,6 +82,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.data.cloud.CloudSyncStatus
+import com.example.data.model.AiLessonStep
+import com.example.ui.screens.AiTeacherScreen
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LearnScreen
@@ -96,6 +99,7 @@ object BhelRoutes {
     const val PRACTICE = "practice"
     const val MOCK_TEST = "mock_test"
     const val PROFILE = "profile"
+    const val AI_TEACHER = "ai_teacher"
 }
 
 private data class BhelNavDestination(
@@ -148,10 +152,12 @@ private val TopLevelDestinations = listOf(
 @Composable
 fun BhelAppShell(
     viewModel: BhelPrepViewModel,
+    aiTeacherViewModel: AiTeacherViewModel,
     isDarkTheme: Boolean,
     onSignOut: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val aiUiState by aiTeacherViewModel.uiState.collectAsStateWithLifecycle()
     val syncUiState by viewModel.syncUiState.collectAsStateWithLifecycle()
     val focusTimer by viewModel.focusTimer.collectAsStateWithLifecycle()
     val activeHomeTab by viewModel.activeHomeTab.collectAsStateWithLifecycle()
@@ -180,6 +186,7 @@ fun BhelAppShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: BhelRoutes.HOME
     val currentDest = TopLevelDestinations.firstOrNull { it.route == currentRoute } ?: TopLevelDestinations.first()
+    val isAiTeacherRoute = currentRoute == BhelRoutes.AI_TEACHER
 
     fun navigateToTab(route: String) {
         if (route != currentRoute) {
@@ -189,6 +196,25 @@ fun BhelAppShell(
                 }
                 launchSingleTop = true
                 restoreState = true
+            }
+        }
+    }
+
+    fun openAiTeacher(subtopicId: String? = null, stepNumber: Int? = null) {
+        if (subtopicId != null) {
+            val sub = uiState.allSubtopics.firstOrNull { it.id == subtopicId }
+            val top = sub?.let { s -> uiState.syllabusTopics.firstOrNull { it.id == s.topicId } }
+            if (sub != null && top != null) {
+                aiTeacherViewModel.openSubtopic(
+                    subtopic = sub,
+                    topic = top,
+                    forceStep = stepNumber?.let { AiLessonStep.fromNumber(it) }
+                )
+            }
+        }
+        if (currentRoute != BhelRoutes.AI_TEACHER) {
+            navController.navigate(BhelRoutes.AI_TEACHER) {
+                launchSingleTop = true
             }
         }
     }
@@ -227,14 +253,14 @@ fun BhelAppShell(
                                 }
                                 Column {
                                     Text(
-                                        text = currentDest.topTitle,
+                                        text = if (isAiTeacherRoute) stringResource(id = R.string.nav_ai_teacher) else currentDest.topTitle,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Electrical Engineering Prep",
+                                        text = if (isAiTeacherRoute) "1-on-1 Beginner Electrical Tutor" else "Electrical Engineering Prep",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.tealAccent,
                                         maxLines = 1
@@ -243,6 +269,16 @@ fun BhelAppShell(
                             }
                         },
                         actions = {
+                            IconButton(
+                                onClick = { openAiTeacher() },
+                                modifier = Modifier.testTag("top_bar_ai_teacher_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = stringResource(id = R.string.cd_open_ai_teacher),
+                                    tint = if (isAiTeacherRoute) ext.tealAccent else MaterialTheme.colorScheme.primary
+                                )
+                            }
                             IconButton(
                                 onClick = { viewModel.syncWithCloud(showSnackbarOnSuccess = true) },
                                 enabled = syncUiState.syncStatus != CloudSyncStatus.SYNCING,
@@ -462,6 +498,10 @@ fun BhelAppShell(
                                         onCyclePlannerRevision = viewModel::cyclePlannerTaskRevisionStatus,
                                         onStartPlannerTimer = viewModel::startPlannerTaskFocusTimer,
                                         onUpdateDailyStudyMinutes = viewModel::updateDailyStudyTimeMinutes,
+                                        aiMasteredCount = uiState.overallMastery.masteredCount,
+                                        aiWeakConceptsCount = aiUiState.unresolvedWeakConcepts.size,
+                                        onOpenAiTeacher = { openAiTeacher() },
+                                        onOpenAiTeacherAction = { subId, stepNum -> openAiTeacher(subId, stepNum) },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -551,7 +591,18 @@ fun BhelAppShell(
                                 viewModel.closeTopicDetail()
                                 viewModel.setPracticeFilter(subject, weakOnly = false)
                                 navigateToTab(BhelRoutes.PRACTICE)
-                            }
+                            },
+                            onOpenAiTeacher = { subtopicId -> openAiTeacher(subtopicId) },
+                            onOpenAiTeacherAction = { subtopicId, stepNum -> openAiTeacher(subtopicId, stepNum) }
+                        )
+                    }
+
+                    composable(BhelRoutes.AI_TEACHER) {
+                        AiTeacherScreen(
+                            bhelUiState = uiState,
+                            aiUiState = aiUiState,
+                            aiViewModel = aiTeacherViewModel,
+                            onBack = { navController.popBackStack() }
                         )
                     }
 

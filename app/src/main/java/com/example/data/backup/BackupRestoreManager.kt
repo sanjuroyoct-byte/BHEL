@@ -1,5 +1,7 @@
 package com.example.data.backup
 
+import com.example.data.model.AiTeacherProgressEntity
+import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
@@ -42,10 +44,12 @@ data class BhelBackupPayload(
     val practiceAttempts: List<PracticeAttemptEntity>,
     val mockTestResults: List<MockTestResultEntity>,
     val studySessionLogs: List<StudySessionLogEntity>,
-    val mistakeNotes: List<MistakeNoteEntity>
+    val mistakeNotes: List<MistakeNoteEntity>,
+    val aiTeacherProgress: List<AiTeacherProgressEntity> = emptyList(),
+    val aiWeakConcepts: List<AiWeakConceptEntity> = emptyList()
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 }
 
@@ -92,7 +96,9 @@ object BackupRestoreManager {
         practiceAttempts: List<PracticeAttemptEntity>,
         mockResults: List<MockTestResultEntity>,
         studyLogs: List<StudySessionLogEntity>,
-        mistakeNotes: List<MistakeNoteEntity>
+        mistakeNotes: List<MistakeNoteEntity>,
+        aiTeacherProgress: List<AiTeacherProgressEntity> = emptyList(),
+        aiWeakConcepts: List<AiWeakConceptEntity> = emptyList()
     ): BhelBackupPayload {
         return BhelBackupPayload(
             schemaVersion = BhelBackupPayload.CURRENT_SCHEMA_VERSION,
@@ -123,7 +129,9 @@ object BackupRestoreManager {
             practiceAttempts = practiceAttempts,
             mockTestResults = mockResults,
             studySessionLogs = studyLogs,
-            mistakeNotes = mistakeNotes
+            mistakeNotes = mistakeNotes,
+            aiTeacherProgress = aiTeacherProgress,
+            aiWeakConcepts = aiWeakConcepts
         )
     }
 
@@ -253,6 +261,52 @@ object BackupRestoreManager {
                     "lastMistakeDayKey" to n.lastMistakeDayKey,
                     "lastMistakeMillis" to n.lastMistakeMillis,
                     "lastRetestedMillis" to n.lastRetestedMillis
+                )
+            },
+            "aiTeacherProgress" to payload.aiTeacherProgress.map { a ->
+                linkedMapOf<String, Any?>(
+                    "subtopicId" to a.subtopicId,
+                    "topicId" to a.topicId,
+                    "subject" to a.subject,
+                    "currentStep" to a.currentStep,
+                    "completedStepsCsv" to a.completedStepsCsv,
+                    "easyCorrectCount" to a.easyCorrectCount,
+                    "easyAttemptedCount" to a.easyAttemptedCount,
+                    "examCorrectCount" to a.examCorrectCount,
+                    "examAttemptedCount" to a.examAttemptedCount,
+                    "wrongAnswerCount" to a.wrongAnswerCount,
+                    "remedialSolvedCount" to a.remedialSolvedCount,
+                    "understandingConfirmed" to a.understandingConfirmed,
+                    "isMastered" to a.isMastered,
+                    "lastStudiedMillis" to a.lastStudiedMillis,
+                    "lessonCompleted" to a.lessonCompleted,
+                    "conceptTestPassed" to a.conceptTestPassed,
+                    "conceptTestBestScorePercent" to a.conceptTestBestScorePercent,
+                    "conceptTestAttempts" to a.conceptTestAttempts,
+                    "masteryTestPassed" to a.masteryTestPassed,
+                    "masteryTestBestScorePercent" to a.masteryTestBestScorePercent,
+                    "masteryTestAttempts" to a.masteryTestAttempts,
+                    "seenQuestionHashesCsv" to a.seenQuestionHashesCsv,
+                    "recentQuestionStemsSerialized" to a.recentQuestionStemsSerialized,
+                    "masteredAtMillis" to a.masteredAtMillis,
+                    "nextRetentionReviewMillis" to a.nextRetentionReviewMillis,
+                    "retentionCheckCount" to a.retentionCheckCount,
+                    "lastFailedConcept" to a.lastFailedConcept,
+                    "needsReteachBeforeRetest" to a.needsReteachBeforeRetest
+                )
+            },
+            "aiWeakConcepts" to payload.aiWeakConcepts.map { w ->
+                linkedMapOf<String, Any?>(
+                    "id" to w.id,
+                    "subtopicId" to w.subtopicId,
+                    "topicId" to w.topicId,
+                    "subject" to w.subject,
+                    "conceptTitle" to w.conceptTitle,
+                    "mistakeSummary" to w.mistakeSummary,
+                    "remedialTip" to w.remedialTip,
+                    "mistakeCount" to w.mistakeCount,
+                    "isResolved" to w.isResolved,
+                    "lastUpdatedMillis" to w.lastUpdatedMillis
                 )
             }
         )
@@ -439,6 +493,58 @@ object BackupRestoreManager {
                 )
             }
 
+            val aiTeacherProgress = root.optObjList("aiTeacherProgress").mapNotNull { o ->
+                val subId = o.optStr("subtopicId", "")
+                if (subId.isBlank()) return@mapNotNull null
+                AiTeacherProgressEntity(
+                    subtopicId = subId,
+                    topicId = o.optStr("topicId", "ee_01_basic"),
+                    subject = o.optStr("subject", "Electrical Engineering"),
+                    currentStep = o.optInt("currentStep", 1).coerceIn(1, 10),
+                    completedStepsCsv = o.optStr("completedStepsCsv", "").take(60),
+                    easyCorrectCount = o.optInt("easyCorrectCount", 0).coerceIn(0, 20),
+                    easyAttemptedCount = o.optInt("easyAttemptedCount", 0).coerceIn(0, 20),
+                    examCorrectCount = o.optInt("examCorrectCount", 0).coerceIn(0, 20),
+                    examAttemptedCount = o.optInt("examAttemptedCount", 0).coerceIn(0, 20),
+                    wrongAnswerCount = o.optInt("wrongAnswerCount", 0).coerceAtLeast(0),
+                    remedialSolvedCount = o.optInt("remedialSolvedCount", 0).coerceAtLeast(0),
+                    understandingConfirmed = o.optBool("understandingConfirmed", false),
+                    isMastered = o.optBool("isMastered", false),
+                    lastStudiedMillis = o.optLong("lastStudiedMillis", 0L).coerceAtLeast(0L),
+                    lessonCompleted = o.optBool("lessonCompleted", false),
+                    conceptTestPassed = o.optBool("conceptTestPassed", false),
+                    conceptTestBestScorePercent = o.optInt("conceptTestBestScorePercent", 0).coerceIn(0, 100),
+                    conceptTestAttempts = o.optInt("conceptTestAttempts", 0).coerceAtLeast(0),
+                    masteryTestPassed = o.optBool("masteryTestPassed", false),
+                    masteryTestBestScorePercent = o.optInt("masteryTestBestScorePercent", 0).coerceIn(0, 100),
+                    masteryTestAttempts = o.optInt("masteryTestAttempts", 0).coerceAtLeast(0),
+                    seenQuestionHashesCsv = o.optStr("seenQuestionHashesCsv", "").take(3000),
+                    recentQuestionStemsSerialized = o.optStr("recentQuestionStemsSerialized", "").take(4000),
+                    masteredAtMillis = o.optLong("masteredAtMillis", 0L).coerceAtLeast(0L),
+                    nextRetentionReviewMillis = o.optLong("nextRetentionReviewMillis", 0L).coerceAtLeast(0L),
+                    retentionCheckCount = o.optInt("retentionCheckCount", 0).coerceAtLeast(0),
+                    lastFailedConcept = o.optStr("lastFailedConcept", "").take(160),
+                    needsReteachBeforeRetest = o.optBool("needsReteachBeforeRetest", false)
+                )
+            }
+
+            val aiWeakConcepts = root.optObjList("aiWeakConcepts").mapNotNull { o ->
+                val id = o.optStr("id", "")
+                if (id.isBlank()) return@mapNotNull null
+                AiWeakConceptEntity(
+                    id = id,
+                    subtopicId = o.optStr("subtopicId", ""),
+                    topicId = o.optStr("topicId", "ee_01_basic"),
+                    subject = o.optStr("subject", "Electrical Engineering"),
+                    conceptTitle = o.optStr("conceptTitle", "Concept").take(160),
+                    mistakeSummary = o.optStr("mistakeSummary", "").take(1000),
+                    remedialTip = o.optStr("remedialTip", "").take(1500),
+                    mistakeCount = o.optInt("mistakeCount", 1).coerceAtLeast(1),
+                    isResolved = o.optBool("isResolved", false),
+                    lastUpdatedMillis = o.optLong("lastUpdatedMillis", 0L).coerceAtLeast(0L)
+                )
+            }
+
             Result.success(
                 BhelBackupPayload(
                     schemaVersion = version,
@@ -451,7 +557,9 @@ object BackupRestoreManager {
                     practiceAttempts = practiceAttempts,
                     mockTestResults = mockResults,
                     studySessionLogs = studyLogs,
-                    mistakeNotes = mistakeNotes
+                    mistakeNotes = mistakeNotes,
+                    aiTeacherProgress = aiTeacherProgress,
+                    aiWeakConcepts = aiWeakConcepts
                 )
             )
         } catch (e: Exception) {

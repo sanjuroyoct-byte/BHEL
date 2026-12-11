@@ -9,4 +9,6 @@
     <string name="action_continue_learning">Continue Learning</string>
     <string name="cd_toggle_theme">Toggle light or dark theme</string>
     <string name="cd_hero_banner">Electrical engineering blueprint background</string>
+    <string name="nav_ai_teacher">My Personal AI Teacher</string>
+    <string name="cd_open_ai_teacher">Open My Personal AI Teacher</string>
 </resources>

@@ -136,11 +136,65 @@ data class CloudStudySessionLog(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+@Keep
+@IgnoreExtraProperties
+data class CloudAiTeacherProgress(
+    @DocumentId val id: String = "",
+    val topicId: String = "",
+    val subject: String = "",
+    val currentStep: Long = 1L,
+    val completedStepsCsv: String = "",
+    val easyCorrectCount: Long = 0L,
+    val easyAttemptedCount: Long = 0L,
+    val examCorrectCount: Long = 0L,
+    val examAttemptedCount: Long = 0L,
+    val wrongAnswerCount: Long = 0L,
+    val remedialSolvedCount: Long = 0L,
+    val understandingConfirmed: Boolean = false,
+    val mastered: Boolean = false,
+    val lessonCompleted: Boolean = false,
+    val conceptTestPassed: Boolean = false,
+    val conceptTestBestScorePercent: Long = 0L,
+    val conceptTestAttempts: Long = 0L,
+    val masteryTestPassed: Boolean = false,
+    val masteryTestBestScorePercent: Long = 0L,
+    val masteryTestAttempts: Long = 0L,
+    val seenQuestionHashesCsv: String = "",
+    val recentQuestionStemsSerialized: String = "",
+    val masteredAtMillis: Long = 0L,
+    val nextRetentionReviewMillis: Long = 0L,
+    val retentionCheckCount: Long = 0L,
+    val lastFailedConcept: String = "",
+    val needsReteachBeforeRetest: Boolean = false,
+    val clientUpdatedAt: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudAiWeakConcept(
+    @DocumentId val id: String = "",
+    val subtopicId: String = "",
+    val topicId: String = "",
+    val subject: String = "",
+    val conceptTitle: String = "",
+    val mistakeSummary: String = "",
+    val remedialTip: String = "",
+    val mistakeCount: Long = 1L,
+    val resolved: Boolean = false,
+    val clientUpdatedAt: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
 data class CloudFullSnapshot(
     val profile: CloudUserProfile? = null,
     val subtopics: List<CloudSubtopicProgress> = emptyList(),
     val plannerTasks: List<CloudPlannerTask> = emptyList(),
     val mockResults: List<CloudMockTestResult> = emptyList(),
     val mistakeNotes: List<CloudMistakeNote> = emptyList(),
-    val studyLogs: List<CloudStudySessionLog> = emptyList()
+    val studyLogs: List<CloudStudySessionLog> = emptyList(),
+    val aiTeacherProgress: List<CloudAiTeacherProgress> = emptyList(),
+    val aiWeakConcepts: List<CloudAiWeakConcept> = emptyList()
 )

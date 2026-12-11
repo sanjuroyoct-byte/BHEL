@@ -51,13 +51,19 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.mastery.MasteryState
+import com.example.data.mastery.SubtopicMasterySnapshot
+import com.example.data.mastery.TopicMasterySnapshot
 import com.example.data.model.SyllabusStatus
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import com.example.ui.components.BhelCard
 import com.example.ui.components.FormulaBlock
 import com.example.ui.components.LinearMeterBar
+import com.example.ui.components.MasteryFiveStatePillRow
+import com.example.ui.components.MasteryStateBadge
 import com.example.ui.components.MetricPillBadge
+import com.example.ui.components.NextRecommendedActionStrip
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.BhelTheme
 import com.example.ui.theme.MonoFontFamily
@@ -90,14 +96,17 @@ fun StatusBadgePill(
 fun SubtopicChecklistRow(
     subtopic: SyllabusSubtopicEntity,
     subtitle: String? = null,
+    masterySnapshot: SubtopicMasterySnapshot? = null,
+    onRecommendedActionClick: (() -> Unit)? = null,
     onToggleChecked: () -> Unit,
     onToggleBookmark: () -> Unit,
     onClickRow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ext = BhelTheme.extendedColors
+    val isMastered = masterySnapshot?.state == MasteryState.MASTERED
     BhelCard(
-        containerColor = if (subtopic.isCompleted) {
+        containerColor = if (isMastered || subtopic.isCompleted) {
             MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         } else {
             MaterialTheme.colorScheme.surface
@@ -120,12 +129,12 @@ fun SubtopicChecklistRow(
                 Text(
                     text = subtopic.title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (subtopic.isCompleted) {
+                    color = if (isMastered) {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     } else {
                         MaterialTheme.colorScheme.onSurface
                     },
-                    textDecoration = if (subtopic.isCompleted) TextDecoration.LineThrough else TextDecoration.None
+                    textDecoration = if (isMastered) TextDecoration.LineThrough else TextDecoration.None
                 )
                 if (subtitle != null) {
                     Spacer(modifier = Modifier.height(2.dp))
@@ -142,8 +151,19 @@ fun SubtopicChecklistRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    StatusBadgePill(status = subtopic.status)
-                    if (subtopic.isWeak) {
+                    if (masterySnapshot != null) {
+                        MasteryStateBadge(state = masterySnapshot.state)
+                        if (masterySnapshot.retentionPercent > 0) {
+                            MetricPillBadge(
+                                label = "${masterySnapshot.retentionPercent}% Ret.",
+                                containerColor = if (masterySnapshot.retentionPercent >= 80) ext.successSurface else MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = if (masterySnapshot.retentionPercent >= 80) ext.success else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        StatusBadgePill(status = subtopic.status)
+                    }
+                    if (subtopic.isWeak || (masterySnapshot?.unresolvedWeakConcepts?.isNotEmpty() == true)) {
                         MetricPillBadge(
                             label = "Weak",
                             containerColor = ext.dangerSurface,
@@ -175,6 +195,14 @@ fun SubtopicChecklistRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+        if (masterySnapshot != null && onRecommendedActionClick != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            NextRecommendedActionStrip(
+                action = masterySnapshot.nextAction,
+                compact = true,
+                onActionClick = onRecommendedActionClick
+            )
+        }
     }
 }
 
@@ -182,6 +210,8 @@ fun SubtopicChecklistRow(
 fun TopicDetailPage(
     topic: SyllabusTopicEntity,
     subtopics: List<SyllabusSubtopicEntity>,
+    topicMastery: TopicMasterySnapshot? = null,
+    subtopicMasteryById: Map<String, SubtopicMasterySnapshot> = emptyMap(),
     onBack: () -> Unit,
     onToggleWholeTopic: () -> Unit,
     onToggleTopicWeak: () -> Unit,
@@ -190,6 +220,7 @@ fun TopicDetailPage(
     onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit,
     onOpenSubtopic: (String) -> Unit,
     onPracticeSubject: () -> Unit,
+    onOpenAiTeacherAction: (String, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val ext = BhelTheme.extendedColors
@@ -200,12 +231,15 @@ fun TopicDetailPage(
     val revDueCount = subtopics.count { it.status == SyllabusStatus.REVISION_DUE }
     val allChecked = subtopics.isNotEmpty() && subtopics.all { it.isCompleted }
 
-    val filteredSubtopics = remember(subtopics, filter) {
+    val filteredSubtopics = remember(subtopics, subtopicMasteryById, filter) {
         subtopics.filter { sub ->
+            val state = subtopicMasteryById[sub.id]?.state
             when (filter) {
-                "Completed" -> sub.status == SyllabusStatus.COMPLETED
-                "Pending" -> sub.status == SyllabusStatus.PENDING
-                "Revision Due" -> sub.status == SyllabusStatus.REVISION_DUE
+                "Not Started" -> state == MasteryState.NOT_STARTED
+                "Learning" -> state == MasteryState.LEARNING
+                "Practising" -> state == MasteryState.PRACTISING
+                "Revision Due" -> state == MasteryState.REVISION_DUE || (state == null && sub.status == SyllabusStatus.REVISION_DUE)
+                "Mastered" -> state == MasteryState.MASTERED
                 "Bookmarked" -> sub.isBookmarked
                 else -> true
             }
@@ -260,9 +294,17 @@ fun TopicDetailPage(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        StatusBadgePill(status = topic.status)
+                        if (topicMastery != null) {
+                            MasteryStateBadge(state = topicMastery.state)
+                        } else {
+                            StatusBadgePill(status = topic.status)
+                        }
                         Text(
-                            text = "${subtopics.count { it.isCompleted }} / ${subtopics.size} Checked (${topic.progressPercent}%)",
+                            text = if (topicMastery != null) {
+                                "${topicMastery.masteredCount}/${subtopics.size} Mastered (${topicMastery.masteryPercent}%)"
+                            } else {
+                                "${subtopics.count { it.isCompleted }} / ${subtopics.size} Checked (${topic.progressPercent}%)"
+                            },
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -271,27 +313,49 @@ fun TopicDetailPage(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     LinearMeterBar(
-                        progress = topic.progressPercent / 100f,
+                        progress = (topicMastery?.masteryPercent ?: topic.progressPercent) / 100f,
                         height = 8.dp,
-                        activeColor = if (allChecked) ext.success else ext.tealAccent
+                        activeColor = if (topicMastery?.state == MasteryState.MASTERED) ext.success else ext.tealAccent
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricPillBadge(
-                            label = "$completedCount Completed",
-                            containerColor = ext.successSurface,
-                            contentColor = ext.success
+                    if (topicMastery != null) {
+                        MasteryFiveStatePillRow(
+                            notStartedCount = topicMastery.notStartedCount,
+                            learningCount = topicMastery.learningCount,
+                            practisingCount = topicMastery.practisingCount,
+                            revisionDueCount = topicMastery.revisionDueCount,
+                            masteredCount = topicMastery.masteredCount
                         )
-                        MetricPillBadge(
-                            label = "$pendingCount Pending",
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        MetricPillBadge(
-                            label = "$revDueCount Rev. Due",
-                            containerColor = ext.warningSurface,
-                            contentColor = ext.warning
-                        )
+                        topicMastery.nextAction?.let { nextAction ->
+                            Spacer(modifier = Modifier.height(10.dp))
+                            NextRecommendedActionStrip(
+                                action = nextAction,
+                                onActionClick = {
+                                    onOpenAiTeacherAction(
+                                        nextAction.targetSubtopicId,
+                                        nextAction.targetStepNumber
+                                    )
+                                }
+                            )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MetricPillBadge(
+                                label = "$completedCount Completed",
+                                containerColor = ext.successSurface,
+                                contentColor = ext.success
+                            )
+                            MetricPillBadge(
+                                label = "$pendingCount Pending",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            MetricPillBadge(
+                                label = "$revDueCount Rev. Due",
+                                containerColor = ext.warningSurface,
+                                contentColor = ext.warning
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
@@ -362,13 +426,15 @@ fun TopicDetailPage(
             item(key = "subtopics_header") {
                 SectionHeader(
                     title = "Syllabus Lessons (${subtopics.size})",
-                    subtitle = "Tap any subtopic for the full 9-part beginner lesson, diagram & practice MCQs"
+                    subtitle = "Master each subtopic: Lesson → Concept Test (≥80%) → Mastery Test (≥80%)"
                 )
             }
 
             item(key = "subtopic_status_chips") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("All", "Pending", "Completed", "Revision Due", "Bookmarked")) { chip ->
+                    items(
+                        listOf("All", "Not Started", "Learning", "Practising", "Revision Due", "Mastered", "Bookmarked")
+                    ) { chip ->
                         FilterChip(
                             selected = filter == chip,
                             onClick = { filter = chip },
@@ -379,9 +445,14 @@ fun TopicDetailPage(
             }
 
             items(filteredSubtopics, key = { it.id }) { subtopic ->
+                val snap = subtopicMasteryById[subtopic.id]
                 SubtopicChecklistRow(
                     subtopic = subtopic,
                     subtitle = "Lesson ${subtopic.sortOrder} of ${subtopics.size} · Tap to study",
+                    masterySnapshot = snap,
+                    onRecommendedActionClick = snap?.let { s ->
+                        { onOpenAiTeacherAction(s.nextAction.targetSubtopicId, s.nextAction.targetStepNumber) }
+                    },
                     onToggleChecked = { onToggleSubtopicCompleted(subtopic) },
                     onToggleBookmark = { onToggleSubtopicBookmark(subtopic) },
                     onClickRow = { onOpenSubtopic(subtopic.id) }

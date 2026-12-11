@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.mastery.MasteryState
 import com.example.data.model.BhelSubjects
 import com.example.data.model.SubjectProgressSummary
 import com.example.data.model.SyllabusStatus
@@ -64,7 +66,10 @@ import com.example.ui.BhelUiState
 import com.example.ui.LearnWorkspaceSection
 import com.example.ui.components.BhelCard
 import com.example.ui.components.LinearMeterBar
+import com.example.ui.components.MasteryFiveStatePillRow
+import com.example.ui.components.MasteryStateBadge
 import com.example.ui.components.MetricPillBadge
+import com.example.ui.components.NextRecommendedActionStrip
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.BhelTheme
 import com.example.ui.theme.MonoFontFamily
@@ -92,6 +97,8 @@ fun LearnScreen(
     onToggleSubtopicWeak: (SyllabusSubtopicEntity) -> Unit,
     onSaveSubtopicNotes: (String, String) -> Unit,
     onPracticeSubject: (String) -> Unit,
+    onOpenAiTeacher: (String?) -> Unit = {},
+    onOpenAiTeacherAction: (String, Int) -> Unit = { subId, _ -> onOpenAiTeacher(subId) },
     modifier: Modifier = Modifier
 ) {
     val activeTopic = uiState.syllabusTopics.firstOrNull { it.id == selectedTopicId }
@@ -107,6 +114,7 @@ fun LearnScreen(
             topic = activeTopic,
             subtopic = activeSubtopic,
             siblings = activeTopicSubtopics,
+            masterySnapshot = uiState.subtopicMasteryById[activeSubtopic.id],
             onBack = onCloseSubtopic,
             onToggleCompleted = { onToggleSubtopicCompleted(activeSubtopic) },
             onToggleBookmark = { onToggleSubtopicBookmark(activeSubtopic) },
@@ -114,6 +122,8 @@ fun LearnScreen(
             onToggleWeak = { onToggleSubtopicWeak(activeSubtopic) },
             onSaveNotes = { notes -> onSaveSubtopicNotes(activeSubtopic.id, notes) },
             onNavigateSibling = onSelectSubtopic,
+            onOpenAiTeacher = { onOpenAiTeacher(activeSubtopic.id) },
+            onOpenMasteryAction = { step -> onOpenAiTeacherAction(activeSubtopic.id, step) },
             modifier = modifier
         )
         return
@@ -125,6 +135,8 @@ fun LearnScreen(
         TopicDetailPage(
             topic = activeTopic,
             subtopics = activeTopicSubtopics,
+            topicMastery = uiState.topicMasteryById[activeTopic.id],
+            subtopicMasteryById = uiState.subtopicMasteryById,
             onBack = onCloseTopic,
             onToggleWholeTopic = { onToggleWholeTopicCompleted(activeTopic) },
             onToggleTopicWeak = { onToggleTopicWeak(activeTopic.id, !activeTopic.isWeak) },
@@ -133,6 +145,7 @@ fun LearnScreen(
             onToggleSubtopicBookmark = onToggleSubtopicBookmark,
             onOpenSubtopic = onSelectSubtopic,
             onPracticeSubject = { onPracticeSubject(activeTopic.subject) },
+            onOpenAiTeacherAction = onOpenAiTeacherAction,
             modifier = modifier
         )
         return
@@ -147,6 +160,7 @@ fun LearnScreen(
             onBack = { onSelectSubject(null) },
             onSelectTopic = onSelectTopic,
             onToggleWholeTopicCompleted = onToggleWholeTopicCompleted,
+            onOpenAiTeacherAction = onOpenAiTeacherAction,
             modifier = modifier
         )
         return
@@ -157,7 +171,7 @@ fun LearnScreen(
         LearnWorkspaceSwitcherBar(
             activeSection = activeSection,
             bookmarkedAndNotesCount = uiState.allSubtopics.count { it.isBookmarked || it.personalNotes.isNotBlank() },
-            revisionDueCount = uiState.allSubtopics.count { it.needsRevision || it.isWeak },
+            revisionDueCount = uiState.overallMastery.revisionDueCount,
             onSelectSection = onSelectSection
         )
         HorizontalDivider(thickness = 1.dp, color = BhelTheme.extendedColors.cardBorder)
@@ -175,7 +189,9 @@ fun LearnScreen(
                     onSelectTopic = onSelectTopic,
                     onSelectSubtopic = onSelectSubtopic,
                     onToggleSubtopicCompleted = onToggleSubtopicCompleted,
-                    onToggleSubtopicBookmark = onToggleSubtopicBookmark
+                    onToggleSubtopicBookmark = onToggleSubtopicBookmark,
+                    onOpenAiTeacher = { onOpenAiTeacher(null) },
+                    onOpenAiTeacherAction = onOpenAiTeacherAction
                 )
 
                 LearnWorkspaceSection.FORMULA_BOOK -> FormulaBookSection(
@@ -269,20 +285,25 @@ private fun LearnSubjectsOverviewContent(
     onSelectTopic: (String) -> Unit,
     onSelectSubtopic: (String) -> Unit,
     onToggleSubtopicCompleted: (SyllabusSubtopicEntity) -> Unit,
-    onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit
+    onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit,
+    onOpenAiTeacher: () -> Unit,
+    onOpenAiTeacherAction: (String, Int) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
 
-    val matchingSubtopics = remember(uiState.allSubtopics, searchQuery, statusFilter) {
+    val matchingSubtopics = remember(uiState.allSubtopics, uiState.subtopicMasteryById, searchQuery, statusFilter) {
         if (searchQuery.isBlank() && statusFilter == "All") {
             emptyList()
         } else {
             uiState.allSubtopics.filter { sub ->
+                val masteryState = uiState.subtopicMasteryById[sub.id]?.state
                 val matchesStatus = when (statusFilter) {
-                    "Completed" -> sub.status == SyllabusStatus.COMPLETED
-                    "Pending" -> sub.status == SyllabusStatus.PENDING
-                    "Revision Due" -> sub.status == SyllabusStatus.REVISION_DUE
+                    "Not Started" -> masteryState == MasteryState.NOT_STARTED
+                    "Learning" -> masteryState == MasteryState.LEARNING
+                    "Practising" -> masteryState == MasteryState.PRACTISING
+                    "Revision Due" -> masteryState == MasteryState.REVISION_DUE
+                    "Mastered" -> masteryState == MasteryState.MASTERED
                     "Bookmarked" -> sub.isBookmarked
                     else -> true
                 }
@@ -305,6 +326,49 @@ private fun LearnSubjectsOverviewContent(
             SyllabusOverviewCard(uiState = uiState)
         }
 
+        item(key = "learn_ai_teacher_banner") {
+            val ext = BhelTheme.extendedColors
+            Surface(
+                onClick = onOpenAiTeacher,
+                shape = RoundedCornerShape(16.dp),
+                color = ext.tealSurface.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("learn_open_ai_teacher_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = null,
+                        tint = ext.tealAccent,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "MY PERSONAL AI TEACHER",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = ext.onTealSurface
+                        )
+                        Text(
+                            text = "Forgotten diploma basics? Learn 1 small step at a time with diagrams, formulas & adaptive quizzes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Launch Personal AI Teacher",
+                        tint = ext.tealAccent
+                    )
+                }
+            }
+        }
+
         item(key = "learn_search_field") {
             OutlinedTextField(
                 value = searchQuery,
@@ -321,7 +385,9 @@ private fun LearnSubjectsOverviewContent(
 
         item(key = "status_filter_row") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("All", "Pending", "Completed", "Revision Due", "Bookmarked")) { filter ->
+                items(
+                    listOf("All", "Not Started", "Learning", "Practising", "Revision Due", "Mastered", "Bookmarked")
+                ) { filter ->
                     FilterChip(
                         selected = statusFilter == filter,
                         onClick = { statusFilter = filter },
@@ -342,9 +408,14 @@ private fun LearnSubjectsOverviewContent(
 
             items(matchingSubtopics, key = { "search_${it.id}" }) { sub ->
                 val parentTopic = uiState.syllabusTopics.firstOrNull { it.id == sub.topicId }
+                val snap = uiState.subtopicMasteryById[sub.id]
                 SubtopicChecklistRow(
                     subtopic = sub,
                     subtitle = "${sub.subject} · ${parentTopic?.title.orEmpty()}",
+                    masterySnapshot = snap,
+                    onRecommendedActionClick = snap?.let { s ->
+                        { onOpenAiTeacherAction(s.nextAction.targetSubtopicId, s.nextAction.targetStepNumber) }
+                    },
                     onToggleChecked = { onToggleSubtopicCompleted(sub) },
                     onToggleBookmark = { onToggleSubtopicBookmark(sub) },
                     onClickRow = {
@@ -377,6 +448,7 @@ private fun LearnSubjectsOverviewContent(
 private fun SyllabusOverviewCard(uiState: BhelUiState) {
     val ext = BhelTheme.extendedColors
     val bookmarkedCount = uiState.allSubtopics.count { it.isBookmarked }
+    val mastery = uiState.overallMastery
     BhelCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -391,7 +463,8 @@ private fun SyllabusOverviewCard(uiState: BhelUiState) {
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${uiState.syllabusTopics.size} topics · ${uiState.totalSubtopicsCount} beginner lessons",
+                    text = "${uiState.syllabusTopics.size} topics · ${mastery.masteredCount}/${uiState.totalSubtopicsCount} mastered" +
+                        if (mastery.averageRetentionPercent > 0) " · ${mastery.averageRetentionPercent}% retention" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -411,41 +484,21 @@ private fun SyllabusOverviewCard(uiState: BhelUiState) {
             activeColor = ext.tealAccent
         )
         Spacer(modifier = Modifier.height(12.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                MetricPillBadge(
-                    label = "${uiState.completedSubtopicsCount} Completed",
-                    containerColor = ext.successSurface,
-                    contentColor = ext.success,
-                    icon = Icons.Filled.CheckCircle
-                )
-            }
-            item {
-                MetricPillBadge(
-                    label = "${uiState.pendingSubtopicsCount} Pending",
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    icon = Icons.Filled.Schedule
-                )
-            }
-            item {
-                MetricPillBadge(
-                    label = "${uiState.revisionDueSubtopicsCount} Rev. Due",
-                    containerColor = ext.warningSurface,
-                    contentColor = ext.warning,
-                    icon = Icons.Filled.Flag
-                )
-            }
-            if (bookmarkedCount > 0) {
-                item {
-                    MetricPillBadge(
-                        label = "$bookmarkedCount Saved",
-                        containerColor = ext.tealSurface,
-                        contentColor = ext.onTealSurface,
-                        icon = Icons.Filled.Bookmark
-                    )
-                }
-            }
+        MasteryFiveStatePillRow(
+            notStartedCount = mastery.notStartedCount,
+            learningCount = mastery.learningCount,
+            practisingCount = mastery.practisingCount,
+            revisionDueCount = mastery.revisionDueCount,
+            masteredCount = mastery.masteredCount
+        )
+        if (bookmarkedCount > 0) {
+            Spacer(modifier = Modifier.height(8.dp))
+            MetricPillBadge(
+                label = "$bookmarkedCount Saved Lessons",
+                containerColor = ext.tealSurface,
+                contentColor = ext.onTealSurface,
+                icon = Icons.Filled.Bookmark
+            )
         }
     }
 }
@@ -553,6 +606,7 @@ private fun SubjectTopicsPage(
     onBack: () -> Unit,
     onSelectTopic: (String) -> Unit,
     onToggleWholeTopicCompleted: (SyllabusTopicEntity) -> Unit,
+    onOpenAiTeacherAction: (String, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val ext = BhelTheme.extendedColors
@@ -564,12 +618,20 @@ private fun SubjectTopicsPage(
             .filter { it.subject == subjectName }
             .sortedBy { it.topicNumber }
     }
-    val filteredTopics = remember(allSubjectTopics, statusFilter) {
+    val subjectSubSnaps = remember(allSubjectTopics, uiState.subtopicsByTopicId, uiState.subtopicMasteryById) {
+        allSubjectTopics.flatMap { topic ->
+            uiState.subtopicsByTopicId[topic.id].orEmpty().mapNotNull { uiState.subtopicMasteryById[it.id] }
+        }
+    }
+    val filteredTopics = remember(allSubjectTopics, uiState.topicMasteryById, statusFilter) {
         allSubjectTopics.filter { topic ->
+            val topicState = uiState.topicMasteryById[topic.id]?.state
             when (statusFilter) {
-                "Completed" -> topic.status == SyllabusStatus.COMPLETED
-                "Pending" -> topic.status == SyllabusStatus.PENDING
-                "Revision Due" -> topic.status == SyllabusStatus.REVISION_DUE
+                "Not Started" -> topicState == MasteryState.NOT_STARTED
+                "Learning" -> topicState == MasteryState.LEARNING
+                "Practising" -> topicState == MasteryState.PRACTISING
+                "Revision Due" -> topicState == MasteryState.REVISION_DUE
+                "Mastered" -> topicState == MasteryState.MASTERED
                 else -> true
             }
         }
@@ -645,30 +707,20 @@ private fun SubjectTopicsPage(
                             activeColor = ext.tealAccent
                         )
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricPillBadge(
-                                label = "${subjectSummary.completedSubtopics} Completed",
-                                containerColor = ext.successSurface,
-                                contentColor = ext.success
-                            )
-                            MetricPillBadge(
-                                label = "${subjectSummary.pendingSubtopics} Pending",
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            MetricPillBadge(
-                                label = "${subjectSummary.revisionDueSubtopics} Rev. Due",
-                                containerColor = ext.warningSurface,
-                                contentColor = ext.warning
-                            )
-                        }
+                        MasteryFiveStatePillRow(
+                            notStartedCount = subjectSubSnaps.count { it.state == MasteryState.NOT_STARTED },
+                            learningCount = subjectSubSnaps.count { it.state == MasteryState.LEARNING },
+                            practisingCount = subjectSubSnaps.count { it.state == MasteryState.PRACTISING },
+                            revisionDueCount = subjectSubSnaps.count { it.state == MasteryState.REVISION_DUE },
+                            masteredCount = subjectSubSnaps.count { it.state == MasteryState.MASTERED }
+                        )
                     }
                 }
             }
 
             item(key = "subject_topic_filters") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("All", "Pending", "Completed", "Revision Due")) { chip ->
+                    items(listOf("All", "Not Started", "Learning", "Practising", "Revision Due", "Mastered")) { chip ->
                         FilterChip(
                             selected = statusFilter == chip,
                             onClick = { statusFilter = chip },
@@ -681,7 +733,7 @@ private fun SubjectTopicsPage(
             items(filteredTopics, key = { it.id }) { topic ->
                 val subs = uiState.subtopicsByTopicId[topic.id].orEmpty()
                 val doneSubs = subs.count { it.isCompleted }
-                val revDueSubs = subs.count { it.needsRevision }
+                val topicMastery = uiState.topicMasteryById[topic.id]
                 val isFullyDone = subs.isNotEmpty() && doneSubs == subs.size
 
                 BhelCard(
@@ -710,7 +762,11 @@ private fun SubjectTopicsPage(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = ext.tealAccent
                                 )
-                                StatusBadgePill(status = topic.status)
+                                if (topicMastery != null) {
+                                    MasteryStateBadge(state = topicMastery.state)
+                                } else {
+                                    StatusBadgePill(status = topic.status)
+                                }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -719,9 +775,15 @@ private fun SubjectTopicsPage(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(4.dp))
+                            val masteredSubs = topicMastery?.masteredCount ?: 0
+                            val revDueSubs = topicMastery?.revisionDueCount ?: subs.count { it.needsRevision }
+                            val retentionPart = if ((topicMastery?.averageRetentionPercent ?: 0) > 0) {
+                                " · ${topicMastery?.averageRetentionPercent}% retention"
+                            } else ""
                             Text(
-                                text = "$doneSubs / ${subs.size} lessons completed" +
-                                    if (revDueSubs > 0) " · $revDueSubs revision due" else "",
+                                text = "$masteredSubs/${subs.size} mastered · $doneSubs/${subs.size} lessons done" +
+                                    (if (revDueSubs > 0) " · $revDueSubs rev. due" else "") +
+                                    retentionPart,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -731,13 +793,13 @@ private fun SubjectTopicsPage(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 LinearMeterBar(
-                                    progress = topic.progressPercent / 100f,
+                                    progress = (topicMastery?.masteryPercent ?: topic.progressPercent) / 100f,
                                     height = 6.dp,
-                                    activeColor = if (isFullyDone) ext.success else ext.tealAccent,
+                                    activeColor = if (topicMastery?.state == MasteryState.MASTERED) ext.success else ext.tealAccent,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "${topic.progressPercent}%",
+                                    text = "${topicMastery?.masteryPercent ?: topic.progressPercent}%",
                                     fontFamily = MonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
@@ -745,6 +807,20 @@ private fun SubjectTopicsPage(
                                 )
                             }
                         }
+                    }
+
+                    topicMastery?.nextAction?.let { nextAction ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        NextRecommendedActionStrip(
+                            action = nextAction,
+                            compact = true,
+                            onActionClick = {
+                                onOpenAiTeacherAction(
+                                    nextAction.targetSubtopicId,
+                                    nextAction.targetStepNumber
+                                )
+                            }
+                        )
                     }
                 }
             }
