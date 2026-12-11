@@ -5,10 +5,12 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
 import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.StudyBlockEntity
+import com.example.data.model.StudySessionLogEntity
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import kotlinx.coroutines.flow.Flow
@@ -108,6 +110,9 @@ interface PracticeAttemptDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttempt(attempt: PracticeAttemptEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttempts(attempts: List<PracticeAttemptEntity>)
+
     @Query("DELETE FROM practice_attempts")
     suspend fun clearAllAttempts()
 }
@@ -154,4 +159,37 @@ interface PlannerTaskDao {
 
     @Query("DELETE FROM planner_tasks")
     suspend fun clearAllTasks()
+}
+
+@Dao
+interface StudySessionLogDao {
+    @Query("SELECT * FROM study_session_logs ORDER BY epochDay DESC, timestampMillis DESC")
+    fun observeAllLogs(): Flow<List<StudySessionLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: StudySessionLogEntity)
+
+    @Query("DELETE FROM study_session_logs WHERE referenceId = :referenceId AND source = :source")
+    suspend fun deleteByReference(referenceId: String, source: String)
+
+    @Query("DELETE FROM study_session_logs")
+    suspend fun clearAllLogs()
+}
+
+@Dao
+interface MistakeNoteDao {
+    @Query("SELECT * FROM mistake_notebook ORDER BY isResolved ASC, wrongCount DESC, lastMistakeMillis DESC")
+    fun observeAllMistakes(): Flow<List<MistakeNoteEntity>>
+
+    @Query("SELECT * FROM mistake_notebook WHERE questionId = :questionId LIMIT 1")
+    suspend fun getByQuestionId(questionId: String): MistakeNoteEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(mistake: MistakeNoteEntity)
+
+    @Query("UPDATE mistake_notebook SET personalNote = :note WHERE questionId = :questionId")
+    suspend fun updatePersonalNote(questionId: String, note: String)
+
+    @Query("DELETE FROM mistake_notebook")
+    suspend fun clearAllMistakes()
 }

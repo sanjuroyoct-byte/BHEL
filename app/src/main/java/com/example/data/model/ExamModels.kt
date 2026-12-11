@@ -115,7 +115,38 @@ data class PracticeAttemptEntity(
     val subject: String,
     val selectedOptionIndex: Int,
     val isCorrect: Boolean,
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val responseTimeSeconds: Int = 0,
+    val dayKey: String = "",
+    val source: String = "PRACTICE"
+)
+
+@Entity(tableName = "study_session_logs")
+data class StudySessionLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val dayKey: String,
+    val epochDay: Long,
+    val minutesStudied: Int,
+    val subject: String,
+    val topicId: String = "",
+    val source: String,
+    val referenceId: String = "",
     val timestampMillis: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "mistake_notebook")
+data class MistakeNoteEntity(
+    @PrimaryKey val questionId: String,
+    val topicId: String,
+    val subject: String,
+    val wrongCount: Int = 1,
+    val retestCorrectCount: Int = 0,
+    val lastWrongOptionIndex: Int,
+    val isResolved: Boolean = false,
+    val personalNote: String = "",
+    val lastMistakeDayKey: String = "",
+    val lastMistakeMillis: Long = System.currentTimeMillis(),
+    val lastRetestedMillis: Long = 0L
 )
 
 @Entity(tableName = "mock_test_results")

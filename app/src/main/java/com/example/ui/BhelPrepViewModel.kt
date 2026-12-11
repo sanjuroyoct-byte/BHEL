@@ -4,11 +4,14 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BhelRepository
+import com.example.data.analytics.PerformanceAnalyticsEngine
+import com.example.data.analytics.PerformanceAnalyticsSnapshot
 import com.example.data.exam.ExamScoreReport
 import com.example.data.exam.ExamScoringEngine
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.BhelSubjects
+import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestBlueprint
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerRevisionStatus
@@ -18,6 +21,7 @@ import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.PracticeQuestion
 import com.example.data.model.StudyBlockEntity
 import com.example.data.model.StudyBlockType
+import com.example.data.model.StudySessionLogEntity
 import com.example.data.model.SubjectProgressSummary
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
@@ -42,7 +46,8 @@ import kotlin.math.roundToInt
 
 enum class HomeWorkspaceTab(val label: String) {
     DASHBOARD("Dashboard"),
-    PLANNER("Study Planner")
+    PLANNER("Planner"),
+    ANALYTICS("Analytics")
 }
 
 enum class LearnWorkspaceSection(val label: String) {
@@ -67,11 +72,21 @@ data class ActiveMockSession(
     val currentIndex: Int = 0,
     val answers: Map<String, Int> = emptyMap(),
     val markedForReview: Set<String> = emptySet(),
+    val questionTimesSeconds: Map<String, Int> = emptyMap(),
     val remainingSeconds: Int,
     val totalSeconds: Int,
     val isSubmitted: Boolean = false,
     val lastResult: MockTestResultEntity? = null,
     val scoreReport: ExamScoreReport? = null
+)
+
+data class ActiveMistakeRetestSession(
+    val title: String,
+    val questions: List<PracticeQuestion>,
+    val currentIndex: Int = 0,
+    val answers: Map<String, Int> = emptyMap(),
+    val responseTimes: Map<String, Int> = emptyMap(),
+    val isFinished: Boolean = false
 )
 
 data class BhelUiState(
@@ -111,7 +126,9 @@ data class BhelUiState(
     val missedTasksCount: Int = 0,
     val weakRevisionTasksCount: Int = 0,
     val weeklyTestDays: List<Int> = emptyList(),
-    val topicPracticeScores: Map<String, Pair<Int, Int>> = emptyMap()
+    val topicPracticeScores: Map<String, Pair<Int, Int>> = emptyMap(),
+    // Stage 6 Student Performance Analytics
+    val analytics: PerformanceAnalyticsSnapshot = PerformanceAnalyticsSnapshot()
 )
 
 private data class BaseLocalData(
@@ -125,6 +142,11 @@ private data class AssessmentAndPlannerData(
     val attempts: List<PracticeAttemptEntity>,
     val mockResults: List<MockTestResultEntity>,
     val plannerTasks: List<PlannerTaskEntity>
+)
+
+private data class AnalyticsLocalData(
+    val studyLogs: List<StudySessionLogEntity>,
+    val mistakes: List<MistakeNoteEntity>
 )
 
 class BhelPrepViewModel(application: Application) : AndroidViewModel(application) {
@@ -169,6 +191,9 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     private val _reviewingSavedMock = MutableStateFlow<MockTestResultEntity?>(null)
     val reviewingSavedMock: StateFlow<MockTestResultEntity?> = _reviewingSavedMock.asStateFlow()
 
+    private val _activeMistakeRetest = MutableStateFlow<ActiveMistakeRetestSession?>(null)
+    val activeMistakeRetest: StateFlow<ActiveMistakeRetestSession?> = _activeMistakeRetest.asStateFlow()
+
     init {
         viewModelScope.launch {
             repository.ensureSeeded(currentEpochDay())
@@ -192,10 +217,18 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         AssessmentAndPlannerData(attempts, mockResults, plannerTasks)
     }
 
+    private val analyticsLocalFlow = combine(
+        repository.studySessionLogsFlow,
+        repository.mistakeNotesFlow
+    ) { logs, mistakes ->
+        AnalyticsLocalData(logs, mistakes)
+    }
+
     val uiState: StateFlow<BhelUiState> = combine(
         baseDataFlow,
-        assessmentAndPlannerFlow
-    ) { base, extra ->
+        assessmentAndPlannerFlow,
+        analyticsLocalFlow
+    ) { base, extra, analyticsLocal ->
         val prefs = base.prefs
         val blocks = base.blocks
         val topics = base.topics
@@ -203,6 +236,8 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         val attempts = extra.attempts
         val mockResults = extra.mockResults
         val plannerTasks = extra.plannerTasks
+        val studyLogs = analyticsLocal.studyLogs
+        val mistakes = analyticsLocal.mistakes
 
         val todayEpochDay = currentEpochDay()
         val daysLeft = max(0, (prefs.targetExamEpochDay - todayEpochDay).toInt())
@@ -301,6 +336,19 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             ((correctCount.toFloat() / attempts.size) * 100f).roundToInt()
         } else 0
 
+        val analyticsSnapshot = PerformanceAnalyticsEngine.compute(
+            todayEpochDay = todayEpochDay,
+            dailyTargetMinutes = prefs.dailyTargetMinutes,
+            topics = topics,
+            subtopics = subtopics,
+            plannerTasks = plannerTasks,
+            studyLogs = studyLogs,
+            attempts = attempts,
+            mockResults = mockResults,
+            mistakes = mistakes,
+            allQuestions = repository.allQuestions
+        )
+
         BhelUiState(
             isLoading = false,
             preferences = prefs,
@@ -337,7 +385,8 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             missedTasksCount = missedCount,
             weakRevisionTasksCount = weakRevCount,
             weeklyTestDays = weeklyTestDays,
-            topicPracticeScores = topicPracticeScores
+            topicPracticeScores = topicPracticeScores,
+            analytics = analyticsSnapshot
         )
     }.stateIn(
         scope = viewModelScope,
@@ -360,7 +409,11 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
 
     fun togglePlannerTaskCompleted(task: PlannerTaskEntity) {
         viewModelScope.launch {
-            repository.togglePlannerTaskCompleted(task)
+            repository.togglePlannerTaskCompleted(
+                task = task,
+                dayKey = currentDayKey(),
+                epochDay = currentEpochDay()
+            )
         }
     }
 
@@ -431,7 +484,12 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     // Legacy Study block actions (kept for backwards compatibility)
     fun toggleStudyBlock(block: StudyBlockEntity) {
         viewModelScope.launch {
-            repository.toggleStudyBlock(block.id, !block.isCompleted)
+            repository.toggleStudyBlock(
+                block = block,
+                completed = !block.isCompleted,
+                dayKey = currentDayKey(),
+                epochDay = currentEpochDay()
+            )
         }
     }
 
@@ -490,8 +548,24 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun stopFocusTimer() {
+        val current = _focusTimer.value
         focusTimerJob?.cancel()
         _focusTimer.value = null
+        if (current != null) {
+            val elapsedSec = (current.totalSeconds - current.remainingSeconds).coerceAtLeast(0)
+            if (elapsedSec >= 60) {
+                val mins = (elapsedSec / 60).coerceAtLeast(1)
+                viewModelScope.launch {
+                    repository.logManualStudySession(
+                        minutes = mins,
+                        subject = BhelSubjects.ELECTRICAL_ENGINEERING,
+                        dayKey = currentDayKey(),
+                        epochDay = currentEpochDay(),
+                        source = "FOCUS_TIMER"
+                    )
+                }
+            }
+        }
     }
 
     fun completeActiveTimerBlock() {
@@ -502,10 +576,15 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             if (current.taskId != null) {
                 val task = uiState.value.plannerTasks.firstOrNull { it.id == current.taskId }
                 if (task != null && !task.isCompleted) {
-                    repository.togglePlannerTaskCompleted(task)
+                    repository.togglePlannerTaskCompleted(task, currentDayKey(), currentEpochDay())
                 }
             } else if (current.blockId > 0) {
-                repository.toggleStudyBlock(current.blockId, true)
+                val block = uiState.value.studyBlocks.firstOrNull { it.id == current.blockId }
+                if (block != null) {
+                    repository.toggleStudyBlock(block, true, currentDayKey(), currentEpochDay())
+                } else {
+                    repository.toggleStudyBlockById(current.blockId, true)
+                }
             }
         }
     }
@@ -635,11 +714,123 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         _practiceWeakOnly.value = weakOnly
     }
 
-    fun submitPracticeAnswer(question: PracticeQuestion, selectedIndex: Int) {
+    fun submitPracticeAnswer(
+        question: PracticeQuestion,
+        selectedIndex: Int,
+        responseTimeSeconds: Int = 0
+    ) {
         val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
-            repository.recordPracticeAttempt(question, selectedIndex, currentDay)
+            repository.recordPracticeAttempt(
+                question = question,
+                selectedIndex = selectedIndex,
+                responseTimeSeconds = responseTimeSeconds,
+                dayKey = currentDayKey(),
+                source = "PRACTICE",
+                currentStudyDay = currentDay
+            )
         }
+    }
+
+    // Stage 6 Analytics, Study Hours Log, & Mistake Notebook Retest actions
+    fun logManualStudyMinutes(minutes: Int, subject: String) {
+        if (minutes <= 0) return
+        viewModelScope.launch {
+            repository.logManualStudySession(
+                minutes = minutes,
+                subject = subject,
+                dayKey = currentDayKey(),
+                epochDay = currentEpochDay(),
+                source = "MANUAL_LOG"
+            )
+        }
+    }
+
+    fun saveMistakePersonalNote(questionId: String, note: String) {
+        viewModelScope.launch {
+            repository.saveMistakePersonalNote(questionId, note)
+        }
+    }
+
+    fun scheduleRecommendedRevision(topicId: String) {
+        val currentDay = uiState.value.currentStudyDay
+        viewModelScope.launch {
+            repository.setTopicRevisionFlag(topicId, true)
+            repository.ensureAutoWeakRevisionForTopic(topicId = topicId, targetDay = currentDay)
+        }
+    }
+
+    fun startMistakeRetest(onlyRepeated: Boolean = false, singleQuestionId: String? = null) {
+        val entries = uiState.value.analytics.mistakeEntries
+        val targetQuestions = when {
+            singleQuestionId != null -> entries.filter { it.question.id == singleQuestionId }.map { it.question }
+            onlyRepeated -> entries.filter { !it.note.isResolved && it.isRepeated }.map { it.question }
+            else -> entries.filter { !it.note.isResolved }.map { it.question }
+        }.ifEmpty {
+            if (singleQuestionId != null) emptyList() else entries.map { it.question }
+        }
+        if (targetQuestions.isEmpty()) return
+
+        val title = when {
+            singleQuestionId != null -> "Single Mistake Retest"
+            onlyRepeated -> "Repeated Mistakes Retest (${targetQuestions.size} Qs)"
+            else -> "Mistake Notebook Retest (${targetQuestions.size} Qs)"
+        }
+        _activeMistakeRetest.value = ActiveMistakeRetestSession(
+            title = title,
+            questions = targetQuestions,
+            currentIndex = 0,
+            answers = emptyMap(),
+            responseTimes = emptyMap(),
+            isFinished = false
+        )
+    }
+
+    fun submitMistakeRetestAnswer(
+        question: PracticeQuestion,
+        selectedIndex: Int,
+        responseTimeSeconds: Int
+    ) {
+        _activeMistakeRetest.update { session ->
+            if (session == null || session.isFinished) return@update session
+            session.copy(
+                answers = session.answers + (question.id to selectedIndex),
+                responseTimes = session.responseTimes + (question.id to responseTimeSeconds.coerceAtLeast(1))
+            )
+        }
+        val currentDay = uiState.value.currentStudyDay
+        viewModelScope.launch {
+            repository.recordPracticeAttempt(
+                question = question,
+                selectedIndex = selectedIndex,
+                responseTimeSeconds = responseTimeSeconds.coerceAtLeast(1),
+                dayKey = currentDayKey(),
+                source = "MISTAKE_RETEST",
+                currentStudyDay = currentDay
+            )
+        }
+    }
+
+    fun advanceMistakeRetest() {
+        _activeMistakeRetest.update { session ->
+            if (session == null) return@update null
+            if (session.currentIndex < session.questions.lastIndex) {
+                session.copy(currentIndex = session.currentIndex + 1)
+            } else {
+                session.copy(isFinished = true)
+            }
+        }
+    }
+
+    fun previousMistakeRetest() {
+        _activeMistakeRetest.update { session ->
+            if (session == null) return@update null
+            session.copy(currentIndex = (session.currentIndex - 1).coerceAtLeast(0))
+        }
+    }
+
+    fun closeMistakeRetest() {
+        _activeMistakeRetest.value = null
     }
 
     // Mock Test Simulator actions
@@ -654,6 +845,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             currentIndex = 0,
             answers = emptyMap(),
             markedForReview = emptySet(),
+            questionTimesSeconds = emptyMap(),
             remainingSeconds = totalSec,
             totalSeconds = totalSec,
             isSubmitted = false,
@@ -670,11 +862,29 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 delay(1000L)
                 val session = _activeMock.value ?: break
                 if (session.isSubmitted) break
+                val currentQId = session.questions.getOrNull(session.currentIndex)?.id
                 if (session.remainingSeconds <= 1) {
+                    if (currentQId != null) {
+                        _activeMock.update { s ->
+                            if (s == null) null else s.copy(
+                                questionTimesSeconds = s.questionTimesSeconds + (currentQId to ((s.questionTimesSeconds[currentQId] ?: 0) + 1))
+                            )
+                        }
+                    }
                     submitMockTest(autoSubmitted = true)
                     break
                 } else {
-                    _activeMock.update { it?.copy(remainingSeconds = it.remainingSeconds - 1) }
+                    _activeMock.update { s ->
+                        if (s == null) null else {
+                            val updatedTimes = if (currentQId != null) {
+                                s.questionTimesSeconds + (currentQId to ((s.questionTimesSeconds[currentQId] ?: 0) + 1))
+                            } else s.questionTimesSeconds
+                            s.copy(
+                                remainingSeconds = s.remainingSeconds - 1,
+                                questionTimesSeconds = updatedTimes
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -757,8 +967,17 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         )
 
         val currentDay = uiState.value.currentStudyDay
+        val todayEpoch = currentEpochDay()
         viewModelScope.launch {
-            repository.saveMockTestResult(result, report.wrongTopicIds, currentDay)
+            repository.saveMockTestResult(
+                result = result,
+                questions = session.questions,
+                answers = session.answers,
+                questionTimesSeconds = session.questionTimesSeconds,
+                wrongTopicIds = report.wrongTopicIds,
+                epochDay = todayEpoch,
+                currentStudyDay = currentDay
+            )
         }
     }
 

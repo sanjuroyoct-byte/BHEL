@@ -3,6 +3,7 @@ package com.example.data
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.BhelSubjects
+import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestBlueprint
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerRevisionStatus
@@ -11,6 +12,7 @@ import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.PracticeQuestion
 import com.example.data.model.StudyBlockEntity
 import com.example.data.model.StudyBlockType
+import com.example.data.model.StudySessionLogEntity
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import com.example.data.model.ThemeMode
@@ -32,6 +34,8 @@ class BhelRepository(
     private val practiceAttemptDao = database.practiceAttemptDao()
     private val mockTestResultDao = database.mockTestResultDao()
     private val plannerTaskDao = database.plannerTaskDao()
+    private val studySessionLogDao = database.studySessionLogDao()
+    private val mistakeNoteDao = database.mistakeNoteDao()
 
     val studyBlocksFlow: Flow<List<StudyBlockEntity>> = studyBlockDao.observeAllBlocks()
     val syllabusTopicsFlow: Flow<List<SyllabusTopicEntity>> = syllabusDao.observeAllTopics()
@@ -39,6 +43,8 @@ class BhelRepository(
     val practiceAttemptsFlow: Flow<List<PracticeAttemptEntity>> = practiceAttemptDao.observeAllAttempts()
     val mockTestResultsFlow: Flow<List<MockTestResultEntity>> = mockTestResultDao.observeAllResults()
     val plannerTasksFlow: Flow<List<PlannerTaskEntity>> = plannerTaskDao.observeAllTasks()
+    val studySessionLogsFlow: Flow<List<StudySessionLogEntity>> = studySessionLogDao.observeAllLogs()
+    val mistakeNotesFlow: Flow<List<MistakeNoteEntity>> = mistakeNoteDao.observeAllMistakes()
     val preferencesFlow: Flow<UserPreferences> = prefsRepo.preferencesFlow
 
     val allQuestions: List<PracticeQuestion> = BhelSeedContent.questionBank
@@ -70,8 +76,51 @@ class BhelRepository(
         }
     }
 
-    suspend fun toggleStudyBlock(blockId: Int, completed: Boolean) {
+    suspend fun toggleStudyBlock(
+        block: StudyBlockEntity,
+        completed: Boolean,
+        dayKey: String,
+        epochDay: Long
+    ) {
+        studyBlockDao.setBlockCompleted(block.id, completed)
+        val refId = "block_${block.id}"
+        studySessionLogDao.deleteByReference(refId, "STUDY_BLOCK")
+        if (completed) {
+            studySessionLogDao.insertLog(
+                StudySessionLogEntity(
+                    dayKey = dayKey,
+                    epochDay = epochDay,
+                    minutesStudied = block.durationMinutes,
+                    subject = block.subject,
+                    topicId = block.topicId,
+                    source = "STUDY_BLOCK",
+                    referenceId = refId
+                )
+            )
+        }
+    }
+
+    suspend fun toggleStudyBlockById(blockId: Int, completed: Boolean) {
         studyBlockDao.setBlockCompleted(blockId, completed)
+    }
+
+    suspend fun logManualStudySession(
+        minutes: Int,
+        subject: String,
+        dayKey: String,
+        epochDay: Long,
+        source: String = "MANUAL_LOG"
+    ) {
+        val safeMins = minutes.coerceIn(1, 720)
+        studySessionLogDao.insertLog(
+            StudySessionLogEntity(
+                dayKey = dayKey,
+                epochDay = epochDay,
+                minutesStudied = safeMins,
+                subject = subject,
+                source = source
+            )
+        )
     }
 
     suspend fun addCustomStudyBlock(
@@ -96,6 +145,7 @@ class BhelRepository(
 
     suspend fun deleteStudyBlock(blockId: Int) {
         studyBlockDao.deleteBlockById(blockId)
+        studySessionLogDao.deleteByReference("block_$blockId", "STUDY_BLOCK")
     }
 
     suspend fun resetTodayStudyPlan() {
@@ -105,12 +155,31 @@ class BhelRepository(
     // --- Personalised Study Planner Operations ---
     // Note: Never mark any syllabus topic or planner task complete automatically.
 
-    suspend fun togglePlannerTaskCompleted(task: PlannerTaskEntity) {
+    suspend fun togglePlannerTaskCompleted(
+        task: PlannerTaskEntity,
+        dayKey: String,
+        epochDay: Long
+    ) {
         val now = System.currentTimeMillis()
         val nextCompleted = !task.isCompleted
         plannerTaskDao.setTaskCompleted(task.id, nextCompleted, now)
         if (nextCompleted && task.revisionStatusEnum == PlannerRevisionStatus.NOT_STARTED) {
             plannerTaskDao.updateRevisionStatus(task.id, PlannerRevisionStatus.FIRST_PASS.name, now)
+        }
+        studySessionLogDao.deleteByReference(task.id, "PLANNER_TASK")
+        if (nextCompleted) {
+            studySessionLogDao.insertLog(
+                StudySessionLogEntity(
+                    dayKey = dayKey,
+                    epochDay = epochDay,
+                    minutesStudied = task.durationMinutes,
+                    subject = task.subject,
+                    topicId = task.topicId,
+                    source = "PLANNER_TASK",
+                    referenceId = task.id,
+                    timestampMillis = now
+                )
+            )
         }
         prefsRepo.setLastTopicId(task.topicId)
     }
@@ -349,8 +418,12 @@ class BhelRepository(
     suspend fun recordPracticeAttempt(
         question: PracticeQuestion,
         selectedIndex: Int,
+        responseTimeSeconds: Int = 0,
+        dayKey: String = "",
+        source: String = "PRACTICE",
         currentStudyDay: Int = 1
     ) {
+        val now = System.currentTimeMillis()
         val isCorrect = selectedIndex == question.correctIndex
         practiceAttemptDao.insertAttempt(
             PracticeAttemptEntity(
@@ -358,23 +431,137 @@ class BhelRepository(
                 topicId = question.topicId,
                 subject = question.subject,
                 selectedOptionIndex = selectedIndex,
-                isCorrect = isCorrect
+                isCorrect = isCorrect,
+                timestampMillis = now,
+                responseTimeSeconds = responseTimeSeconds.coerceAtLeast(0),
+                dayKey = dayKey,
+                source = source
             )
         )
         prefsRepo.setLastTopicId(question.topicId)
+
         if (!isCorrect) {
+            recordIncorrectQuestionInNotebook(
+                question = question,
+                wrongOptionIndex = selectedIndex,
+                dayKey = dayKey,
+                nowMillis = now
+            )
             syllabusDao.updateRevisionFlag(question.topicId, true)
             syllabusDao.updateWeakFlag(question.topicId, true)
             ensureAutoWeakRevisionForTopic(topicId = question.topicId, targetDay = currentStudyDay)
+        } else if (source == "MISTAKE_RETEST") {
+            val existing = mistakeNoteDao.getByQuestionId(question.id)
+            if (existing != null) {
+                mistakeNoteDao.upsert(
+                    existing.copy(
+                        retestCorrectCount = existing.retestCorrectCount + 1,
+                        isResolved = true,
+                        lastRetestedMillis = now
+                    )
+                )
+            }
         }
+    }
+
+    private suspend fun recordIncorrectQuestionInNotebook(
+        question: PracticeQuestion,
+        wrongOptionIndex: Int,
+        dayKey: String,
+        nowMillis: Long
+    ) {
+        val existing = mistakeNoteDao.getByQuestionId(question.id)
+        if (existing == null) {
+            mistakeNoteDao.upsert(
+                MistakeNoteEntity(
+                    questionId = question.id,
+                    topicId = question.topicId,
+                    subject = question.subject,
+                    wrongCount = 1,
+                    retestCorrectCount = 0,
+                    lastWrongOptionIndex = wrongOptionIndex,
+                    isResolved = false,
+                    personalNote = "",
+                    lastMistakeDayKey = dayKey,
+                    lastMistakeMillis = nowMillis,
+                    lastRetestedMillis = 0L
+                )
+            )
+        } else {
+            mistakeNoteDao.upsert(
+                existing.copy(
+                    wrongCount = existing.wrongCount + 1,
+                    lastWrongOptionIndex = wrongOptionIndex,
+                    isResolved = false,
+                    lastMistakeDayKey = dayKey,
+                    lastMistakeMillis = nowMillis
+                )
+            )
+        }
+    }
+
+    suspend fun saveMistakePersonalNote(questionId: String, note: String) {
+        mistakeNoteDao.updatePersonalNote(questionId, note.trim())
     }
 
     suspend fun saveMockTestResult(
         result: MockTestResultEntity,
+        questions: List<PracticeQuestion>,
+        answers: Map<String, Int>,
+        questionTimesSeconds: Map<String, Int>,
         wrongTopicIds: Set<String>,
+        epochDay: Long,
         currentStudyDay: Int = 1
     ) {
+        val now = System.currentTimeMillis()
         mockTestResultDao.insertResult(result)
+
+        // Log real elapsed mock test time into study_session_logs
+        val elapsedMinutes = max(1, (result.durationSeconds / 60f).roundToInt())
+        studySessionLogDao.insertLog(
+            StudySessionLogEntity(
+                dayKey = result.dayKey,
+                epochDay = epochDay,
+                minutesStudied = elapsedMinutes,
+                subject = BhelSubjects.ELECTRICAL_ENGINEERING,
+                source = "MOCK_TEST",
+                referenceId = "mock_${result.testId}_$now",
+                timestampMillis = now
+            )
+        )
+
+        // Persist per-question attempts (with real response time) and populate Mistake Notebook
+        val mockAttempts = mutableListOf<PracticeAttemptEntity>()
+        questions.forEach { q ->
+            val picked = answers[q.id] ?: return@forEach
+            val isCorrect = picked == q.correctIndex
+            val respSec = questionTimesSeconds[q.id] ?: 0
+            mockAttempts.add(
+                PracticeAttemptEntity(
+                    questionId = q.id,
+                    topicId = q.topicId,
+                    subject = q.subject,
+                    selectedOptionIndex = picked,
+                    isCorrect = isCorrect,
+                    timestampMillis = now,
+                    responseTimeSeconds = respSec,
+                    dayKey = result.dayKey,
+                    source = "MOCK"
+                )
+            )
+            if (!isCorrect) {
+                recordIncorrectQuestionInNotebook(
+                    question = q,
+                    wrongOptionIndex = picked,
+                    dayKey = result.dayKey,
+                    nowMillis = now
+                )
+            }
+        }
+        if (mockAttempts.isNotEmpty()) {
+            practiceAttemptDao.insertAttempts(mockAttempts)
+        }
+
         wrongTopicIds.forEach { topicId ->
             syllabusDao.updateRevisionFlag(topicId, true)
             syllabusDao.updateWeakFlag(topicId, true)
@@ -398,6 +585,8 @@ class BhelRepository(
         subtopicDao.resetAllSubtopicProgress()
         practiceAttemptDao.clearAllAttempts()
         mockTestResultDao.clearAllResults()
+        studySessionLogDao.clearAllLogs()
+        mistakeNoteDao.clearAllMistakes()
         prefsRepo.setPlannerStartEpochDay(todayEpochDay)
         val prefs = prefsRepo.preferencesFlow.first()
         val topics = syllabusDao.observeAllTopics().first()

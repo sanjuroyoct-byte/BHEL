@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,7 +69,7 @@ fun PracticeScreen(
     selectedSubject: String,
     weakOnly: Boolean,
     onSelectFilter: (String, Boolean) -> Unit,
-    onAnswerQuestion: (PracticeQuestion, Int) -> Unit,
+    onAnswerQuestion: (PracticeQuestion, Int, Int) -> Unit,
     onOpenTopicNotes: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -116,6 +117,11 @@ fun PracticeScreen(
 
     val currentQuestion = filteredQuestions.getOrNull(currentIndex)
     val selectedOption = currentQuestion?.let { sessionAnswers[it.id] }
+    var questionShownAtMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(currentQuestion?.id) {
+        questionShownAtMillis = System.currentTimeMillis()
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -280,13 +286,16 @@ fun PracticeScreen(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable(enabled = !isAnswered) {
+                                            val elapsedSec = ((System.currentTimeMillis() - questionShownAtMillis) / 1000L)
+                                                .toInt()
+                                                .coerceIn(1, 600)
                                             sessionAnswers[currentQuestion.id] = idx
                                             if (idx == currentQuestion.correctIndex) {
                                                 sessionStreak++
                                             } else {
                                                 sessionStreak = 0
                                             }
-                                            onAnswerQuestion(currentQuestion, idx)
+                                            onAnswerQuestion(currentQuestion, idx, elapsedSec)
                                         }
                                         .testTag("practice_option_$idx"),
                                     shape = RoundedCornerShape(14.dp),

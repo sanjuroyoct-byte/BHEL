@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
@@ -68,6 +69,7 @@ fun ProfileScreen(
     onSetExamPresetDays: (Int) -> Unit,
     onUpdateDailyTargetHours: (Int) -> Unit,
     onResetAllProgress: () -> Unit,
+    onOpenAnalytics: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = BhelTheme.extendedColors
@@ -171,6 +173,20 @@ fun ProfileScreen(
                             value = avgAcc,
                             accent = ext.warning
                         )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Button(
+                        onClick = onOpenAnalytics,
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("profile_open_analytics_button")
+                    ) {
+                        Icon(Icons.Filled.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Open Performance Analytics & Mistake Notebook")
                     }
                 }
             }

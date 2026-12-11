@@ -6,10 +6,12 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
 import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.StudyBlockEntity
+import com.example.data.model.StudySessionLogEntity
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 
@@ -20,9 +22,11 @@ import com.example.data.model.SyllabusTopicEntity
         SyllabusSubtopicEntity::class,
         PracticeAttemptEntity::class,
         MockTestResultEntity::class,
-        PlannerTaskEntity::class
+        PlannerTaskEntity::class,
+        StudySessionLogEntity::class,
+        MistakeNoteEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class BhelDatabase : RoomDatabase() {
@@ -32,6 +36,8 @@ abstract class BhelDatabase : RoomDatabase() {
     abstract fun practiceAttemptDao(): PracticeAttemptDao
     abstract fun mockTestResultDao(): MockTestResultDao
     abstract fun plannerTaskDao(): PlannerTaskDao
+    abstract fun studySessionLogDao(): StudySessionLogDao
+    abstract fun mistakeNoteDao(): MistakeNoteDao
 
     companion object {
         @Volatile
@@ -82,6 +88,47 @@ abstract class BhelDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE practice_attempts ADD COLUMN responseTimeSeconds INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE practice_attempts ADD COLUMN dayKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE practice_attempts ADD COLUMN source TEXT NOT NULL DEFAULT 'PRACTICE'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `study_session_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `dayKey` TEXT NOT NULL,
+                        `epochDay` INTEGER NOT NULL,
+                        `minutesStudied` INTEGER NOT NULL,
+                        `subject` TEXT NOT NULL,
+                        `topicId` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `referenceId` TEXT NOT NULL,
+                        `timestampMillis` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mistake_notebook` (
+                        `questionId` TEXT NOT NULL,
+                        `topicId` TEXT NOT NULL,
+                        `subject` TEXT NOT NULL,
+                        `wrongCount` INTEGER NOT NULL,
+                        `retestCorrectCount` INTEGER NOT NULL,
+                        `lastWrongOptionIndex` INTEGER NOT NULL,
+                        `isResolved` INTEGER NOT NULL,
+                        `personalNote` TEXT NOT NULL,
+                        `lastMistakeDayKey` TEXT NOT NULL,
+                        `lastMistakeMillis` INTEGER NOT NULL,
+                        `lastRetestedMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`questionId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): BhelDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -89,7 +136,7 @@ abstract class BhelDatabase : RoomDatabase() {
                     BhelDatabase::class.java,
                     "bhel_st_2027_prep.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
