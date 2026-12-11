@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.example.data.model.MockTestResultEntity
+import com.example.data.model.PlannerTaskEntity
 import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.StudyBlockEntity
 import com.example.data.model.SyllabusSubtopicEntity
@@ -86,13 +87,16 @@ interface SyllabusSubtopicDao {
     @Query("UPDATE syllabus_subtopics SET isWeak = :isWeak, lastUpdatedMillis = :timestamp WHERE id = :subtopicId")
     suspend fun setSubtopicWeak(subtopicId: String, isWeak: Boolean, timestamp: Long)
 
+    @Query("UPDATE syllabus_subtopics SET isBookmarked = :bookmarked, lastUpdatedMillis = :timestamp WHERE id = :subtopicId")
+    suspend fun setSubtopicBookmarked(subtopicId: String, bookmarked: Boolean, timestamp: Long)
+
     @Query("UPDATE syllabus_subtopics SET personalNotes = :notes, lastUpdatedMillis = :timestamp WHERE id = :subtopicId")
     suspend fun updateSubtopicNotes(subtopicId: String, notes: String, timestamp: Long)
 
     @Query("UPDATE syllabus_subtopics SET isCompleted = :completed, lastUpdatedMillis = :timestamp WHERE topicId = :topicId")
     suspend fun setAllSubtopicsCompletedForTopic(topicId: String, completed: Boolean, timestamp: Long)
 
-    @Query("UPDATE syllabus_subtopics SET isCompleted = 0, needsRevision = 0, isWeak = 0, personalNotes = '', lastUpdatedMillis = 0")
+    @Query("UPDATE syllabus_subtopics SET isCompleted = 0, needsRevision = 0, isWeak = 0, isBookmarked = 0, personalNotes = '', lastUpdatedMillis = 0")
     suspend fun resetAllSubtopicProgress()
 }
 
@@ -118,4 +122,36 @@ interface MockTestResultDao {
 
     @Query("DELETE FROM mock_test_results")
     suspend fun clearAllResults()
+}
+
+@Dao
+interface PlannerTaskDao {
+    @Query("SELECT * FROM planner_tasks ORDER BY dayNumber ASC, sortOrder ASC")
+    fun observeAllTasks(): Flow<List<PlannerTaskEntity>>
+
+    @Query("SELECT * FROM planner_tasks ORDER BY dayNumber ASC, sortOrder ASC")
+    suspend fun getAllTasksSnapshot(): List<PlannerTaskEntity>
+
+    @Query("SELECT COUNT(*) FROM planner_tasks")
+    suspend fun countTasks(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(tasks: List<PlannerTaskEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTask(task: PlannerTaskEntity)
+
+    @Query("UPDATE planner_tasks SET isCompleted = :completed, lastUpdatedMillis = :timestamp WHERE id = :taskId")
+    suspend fun setTaskCompleted(taskId: String, completed: Boolean, timestamp: Long)
+
+    @Query(
+        "UPDATE planner_tasks SET testScoreCorrect = :correct, testScoreTotal = :total, lastUpdatedMillis = :timestamp WHERE id = :taskId"
+    )
+    suspend fun updateTaskScore(taskId: String, correct: Int, total: Int, timestamp: Long)
+
+    @Query("UPDATE planner_tasks SET revisionStatus = :status, lastUpdatedMillis = :timestamp WHERE id = :taskId")
+    suspend fun updateRevisionStatus(taskId: String, status: String, timestamp: Long)
+
+    @Query("DELETE FROM planner_tasks")
+    suspend fun clearAllTasks()
 }

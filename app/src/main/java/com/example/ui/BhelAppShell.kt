@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -19,7 +21,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MenuBook
@@ -42,6 +46,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -67,6 +72,7 @@ import com.example.ui.screens.LearnScreen
 import com.example.ui.screens.MockTestScreen
 import com.example.ui.screens.PracticeScreen
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.StudyPlannerScreen
 import com.example.ui.theme.BhelTheme
 
 object BhelRoutes {
@@ -131,12 +137,16 @@ fun BhelAppShell(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val focusTimer by viewModel.focusTimer.collectAsStateWithLifecycle()
+    val activeHomeTab by viewModel.activeHomeTab.collectAsStateWithLifecycle()
+    val selectedPlannerDay by viewModel.selectedPlannerDay.collectAsStateWithLifecycle()
+    val activeLearnSection by viewModel.activeLearnSection.collectAsStateWithLifecycle()
     val selectedLearnSubject by viewModel.selectedSubjectForLearn.collectAsStateWithLifecycle()
     val selectedLearnTopicId by viewModel.selectedTopicForLearn.collectAsStateWithLifecycle()
     val selectedLearnSubtopicId by viewModel.selectedSubtopicForLearn.collectAsStateWithLifecycle()
     val practiceSubject by viewModel.practiceFilterSubject.collectAsStateWithLifecycle()
     val practiceWeakOnly by viewModel.practiceWeakOnly.collectAsStateWithLifecycle()
     val activeMock by viewModel.activeMock.collectAsStateWithLifecycle()
+    val reviewingSavedMock by viewModel.reviewingSavedMock.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -313,42 +323,96 @@ fun BhelAppShell(
                     modifier = Modifier.weight(1f)
                 ) {
                     composable(BhelRoutes.HOME) {
-                        DashboardScreen(
-                            uiState = uiState,
-                            focusTimer = focusTimer,
-                            onContinueLearning = { topicId ->
-                                viewModel.openTopicInLearn(topicId)
-                                navigateToTab(BhelRoutes.LEARN)
-                            },
-                            onToggleBlock = viewModel::toggleStudyBlock,
-                            onStartBlockTimer = viewModel::startFocusTimer,
-                            onToggleTimerPause = viewModel::toggleFocusTimerPause,
-                            onCompleteTimerBlock = viewModel::completeActiveTimerBlock,
-                            onStopTimer = viewModel::stopFocusTimer,
-                            onAddStudyBlock = viewModel::addCustomStudyBlock,
-                            onResetTodayPlan = viewModel::resetTodayStudyPlan,
-                            onOpenLearnTab = {
-                                viewModel.openSubjectInLearn(null)
-                                navigateToTab(BhelRoutes.LEARN)
-                            },
-                            onOpenTopicDetail = { topicId ->
-                                viewModel.openTopicInLearn(topicId)
-                                navigateToTab(BhelRoutes.LEARN)
-                            },
-                            onOpenPracticeWeak = { subject ->
-                                viewModel.setPracticeFilter(subject, weakOnly = false)
-                                navigateToTab(BhelRoutes.PRACTICE)
-                            },
-                            onOpenMockTestTab = { navigateToTab(BhelRoutes.MOCK_TEST) }
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            HomeWorkspaceToggleBar(
+                                activeTab = activeHomeTab,
+                                missedCount = uiState.missedTasksCount,
+                                onSelectTab = viewModel::setHomeWorkspaceTab
+                            )
+                            HorizontalDivider(thickness = 1.dp, color = ext.cardBorder)
+
+                            if (activeHomeTab == HomeWorkspaceTab.DASHBOARD) {
+                                DashboardScreen(
+                                    uiState = uiState,
+                                    focusTimer = focusTimer,
+                                    onContinueLearning = { topicId ->
+                                        viewModel.openTopicInLearn(topicId)
+                                        navigateToTab(BhelRoutes.LEARN)
+                                    },
+                                    onToggleBlock = viewModel::toggleStudyBlock,
+                                    onStartBlockTimer = viewModel::startFocusTimer,
+                                    onToggleTimerPause = viewModel::toggleFocusTimerPause,
+                                    onCompleteTimerBlock = viewModel::completeActiveTimerBlock,
+                                    onStopTimer = viewModel::stopFocusTimer,
+                                    onAddStudyBlock = viewModel::addCustomStudyBlock,
+                                    onResetTodayPlan = viewModel::resetTodayStudyPlan,
+                                    onOpenLearnTab = {
+                                        viewModel.openSubjectInLearn(null)
+                                        navigateToTab(BhelRoutes.LEARN)
+                                    },
+                                    onOpenLearnSubtopic = { subtopicId ->
+                                        viewModel.openSubtopicInLearn(subtopicId)
+                                        navigateToTab(BhelRoutes.LEARN)
+                                    },
+                                    onOpenTopicDetail = { topicId ->
+                                        viewModel.openTopicInLearn(topicId)
+                                        navigateToTab(BhelRoutes.LEARN)
+                                    },
+                                    onOpenPracticeWeak = { subject ->
+                                        viewModel.setPracticeFilter(subject, weakOnly = false)
+                                        navigateToTab(BhelRoutes.PRACTICE)
+                                    },
+                                    onOpenMockTestTab = { navigateToTab(BhelRoutes.MOCK_TEST) },
+                                    onOpenFullPlanner = {
+                                        viewModel.selectPlannerDay(uiState.currentStudyDay)
+                                        viewModel.setHomeWorkspaceTab(HomeWorkspaceTab.PLANNER)
+                                    },
+                                    onTogglePlannerTask = viewModel::togglePlannerTaskCompleted,
+                                    onRecordPlannerTaskScore = viewModel::recordPlannerTaskScore,
+                                    onCyclePlannerRevision = viewModel::cyclePlannerTaskRevisionStatus,
+                                    onStartPlannerTimer = viewModel::startPlannerTaskFocusTimer,
+                                    onUpdateDailyStudyMinutes = viewModel::updateDailyStudyTimeMinutes,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                StudyPlannerScreen(
+                                    uiState = uiState,
+                                    selectedDay = selectedPlannerDay,
+                                    onSelectDay = viewModel::selectPlannerDay,
+                                    onToggleTaskCompleted = viewModel::togglePlannerTaskCompleted,
+                                    onRecordTaskScore = viewModel::recordPlannerTaskScore,
+                                    onCycleRevisionStatus = viewModel::cyclePlannerTaskRevisionStatus,
+                                    onUpdateDailyStudyMinutes = viewModel::updateDailyStudyTimeMinutes,
+                                    onRescheduleMissedDays = viewModel::rescheduleMissedDays,
+                                    onShiftSelectedDayForward = viewModel::markSelectedDayMissedAndShift,
+                                    onSyncWeakRevisions = viewModel::syncAutoWeakTopicRevisions,
+                                    onStartTaskTimer = { task ->
+                                        viewModel.startPlannerTaskFocusTimer(task)
+                                        viewModel.setHomeWorkspaceTab(HomeWorkspaceTab.DASHBOARD)
+                                    },
+                                    onOpenLearnSubtopic = { subtopicId ->
+                                        viewModel.openSubtopicInLearn(subtopicId)
+                                        navigateToTab(BhelRoutes.LEARN)
+                                    },
+                                    onOpenPracticeForTask = { task ->
+                                        viewModel.setPracticeFilter(task.subject, weakOnly = false)
+                                        navigateToTab(BhelRoutes.PRACTICE)
+                                    },
+                                    onOpenWeeklyMockTest = { navigateToTab(BhelRoutes.MOCK_TEST) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
 
                     composable(BhelRoutes.LEARN) {
                         LearnScreen(
                             uiState = uiState,
+                            activeSection = activeLearnSection,
                             selectedSubject = selectedLearnSubject,
                             selectedTopicId = selectedLearnTopicId,
                             selectedSubtopicId = selectedLearnSubtopicId,
+                            onSelectSection = viewModel::setLearnWorkspaceSection,
                             onSelectSubject = viewModel::openSubjectInLearn,
                             onSelectTopic = viewModel::openTopicInLearn,
                             onCloseTopic = viewModel::closeTopicDetail,
@@ -358,6 +422,7 @@ fun BhelAppShell(
                             onToggleTopicWeak = viewModel::toggleTopicWeak,
                             onToggleTopicRevision = viewModel::toggleTopicRevision,
                             onToggleSubtopicCompleted = viewModel::toggleSubtopicCompleted,
+                            onToggleSubtopicBookmark = viewModel::toggleSubtopicBookmark,
                             onToggleSubtopicRevisionDue = viewModel::toggleSubtopicRevisionDue,
                             onToggleSubtopicWeak = viewModel::toggleSubtopicWeak,
                             onSaveSubtopicNotes = viewModel::saveSubtopicNotes,
@@ -387,13 +452,16 @@ fun BhelAppShell(
                         MockTestScreen(
                             uiState = uiState,
                             activeMock = activeMock,
+                            reviewingSavedMock = reviewingSavedMock,
                             onStartMock = viewModel::startMockTest,
                             onSelectAnswer = viewModel::selectMockAnswer,
                             onClearAnswer = viewModel::clearMockAnswer,
                             onToggleReview = viewModel::toggleMockReviewFlag,
                             onJumpToQuestion = viewModel::jumpToMockQuestion,
-                            onSubmitMock = viewModel::submitMockTest,
-                            onExitMock = viewModel::exitMockSession
+                            onSubmitMock = { viewModel.submitMockTest(autoSubmitted = false) },
+                            onExitMock = viewModel::exitMockSession,
+                            onOpenSavedReview = viewModel::openSavedMockReview,
+                            onCloseSavedReview = viewModel::closeSavedMockReview
                         )
                     }
 
@@ -413,3 +481,66 @@ fun BhelAppShell(
         }
     }
 }
+
+@Composable
+private fun HomeWorkspaceToggleBar(
+    activeTab: HomeWorkspaceTab,
+    missedCount: Int,
+    onSelectTab: (HomeWorkspaceTab) -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HomeWorkspaceTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val icon = when (tab) {
+                    HomeWorkspaceTab.DASHBOARD -> Icons.Filled.Dashboard
+                    HomeWorkspaceTab.PLANNER -> Icons.Filled.CalendarMonth
+                }
+                val suffix = if (tab == HomeWorkspaceTab.PLANNER && missedCount > 0) " ($missedCount)" else ""
+                Surface(
+                    onClick = { onSelectTab(tab) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) ext.tealSurface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) ext.tealAccent else ext.cardBorder
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("home_tab_${tab.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "${tab.label}$suffix",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) ext.onTealSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

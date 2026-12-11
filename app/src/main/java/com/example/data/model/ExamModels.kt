@@ -95,6 +95,7 @@ data class SyllabusSubtopicEntity(
     val isCompleted: Boolean = false,
     val needsRevision: Boolean = false,
     val isWeak: Boolean = false,
+    val isBookmarked: Boolean = false,
     val personalNotes: String = "",
     val lastUpdatedMillis: Long = 0L
 ) {
@@ -131,8 +132,19 @@ data class MockTestResultEntity(
     val accuracyPercent: Int,
     val durationSeconds: Int,
     val dayKey: String,
-    val timestampMillis: Long = System.currentTimeMillis()
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val negativeMarksDeducted: Float = 0f,
+    val questionIdsSerialized: String = "",
+    val answersSerialized: String = "",
+    val markedForReviewSerialized: String = "",
+    val autoSubmitted: Boolean = false
 )
+
+enum class MockTestCategory(val label: String) {
+    FULL_MOCK("Full 150Q Mock"),
+    MIXED_TEST("Mixed Subject"),
+    TOPIC_TEST("Topic-Wise")
+}
 
 data class PracticeQuestion(
     val id: String,
@@ -153,15 +165,82 @@ data class MockTestBlueprint(
     val durationMinutes: Int,
     val positiveMark: Float = 1.0f,
     val negativeMark: Float = 0.25f,
-    val subjectsFilter: Set<String>? = null
+    val subjectsFilter: Set<String>? = null,
+    val topicIdFilter: String? = null,
+    val sectionQuotas: Map<String, Int>? = null,
+    val category: MockTestCategory = MockTestCategory.MIXED_TEST
 )
+
+enum class PlannerTaskType(val label: String) {
+    CORE_STUDY("Beginner Study"),
+    SPACED_REVISION("Spaced Revision"),
+    WEAK_REVISION("Auto Weak-Topic Rev."),
+    WEEKLY_TEST("Weekly Test")
+}
+
+enum class PlannerRevisionStatus(val label: String) {
+    NOT_STARTED("Pending"),
+    FIRST_PASS("1st Pass Done"),
+    SPACED_DUE("Spaced Rev. Due"),
+    WEAK_REVISION("Weak · Auto Rev."),
+    REVISED("Revised");
+
+    fun nextCycle(): PlannerRevisionStatus = when (this) {
+        NOT_STARTED -> FIRST_PASS
+        FIRST_PASS -> SPACED_DUE
+        SPACED_DUE -> REVISED
+        WEAK_REVISION -> REVISED
+        REVISED -> SPACED_DUE
+    }
+
+    companion object {
+        fun fromName(name: String?): PlannerRevisionStatus =
+            entries.firstOrNull { it.name == name } ?: NOT_STARTED
+    }
+}
+
+@Entity(tableName = "planner_tasks")
+data class PlannerTaskEntity(
+    @PrimaryKey val id: String,
+    val dayNumber: Int,
+    val sortOrder: Int,
+    val subject: String,
+    val topicId: String,
+    val topicTitle: String,
+    val subtopicId: String,
+    val subtopicTitle: String,
+    val durationMinutes: Int,
+    val taskType: String,
+    val spacedLabel: String = "",
+    val isCompleted: Boolean = false,
+    val testScoreCorrect: Int? = null,
+    val testScoreTotal: Int? = null,
+    val revisionStatus: String = PlannerRevisionStatus.NOT_STARTED.name,
+    val isRescheduled: Boolean = false,
+    val lastUpdatedMillis: Long = 0L
+) {
+    val typeEnum: PlannerTaskType
+        get() = PlannerTaskType.entries.firstOrNull { it.name == taskType } ?: PlannerTaskType.CORE_STUDY
+
+    val revisionStatusEnum: PlannerRevisionStatus
+        get() = PlannerRevisionStatus.fromName(revisionStatus)
+
+    val scorePercent: Int?
+        get() {
+            val c = testScoreCorrect ?: return null
+            val t = testScoreTotal ?: return null
+            if (t <= 0) return null
+            return ((c.toFloat() / t.toFloat()) * 100f).toInt().coerceIn(0, 100)
+        }
+}
 
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val candidateName: String = "BHEL Aspirant",
     val targetExamEpochDay: Long = 20845L, // 27 Jan 2027 (official Advt. 03/2026)
     val dailyTargetMinutes: Int = 480,
-    val lastTopicId: String = "ee_05_machines"
+    val lastTopicId: String = "ee_05_machines",
+    val plannerStartEpochDay: Long = 0L
 )
 
 data class SubjectProgressSummary(

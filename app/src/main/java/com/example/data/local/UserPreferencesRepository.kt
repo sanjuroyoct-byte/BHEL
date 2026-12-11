@@ -25,6 +25,7 @@ class UserPreferencesRepository(private val context: Context) {
         val TARGET_EXAM_EPOCH_DAY = longPreferencesKey("target_exam_epoch_day")
         val DAILY_TARGET_MINUTES = intPreferencesKey("daily_target_minutes")
         val LAST_TOPIC_ID = stringPreferencesKey("last_topic_id")
+        val PLANNER_START_EPOCH_DAY = longPreferencesKey("planner_start_epoch_day")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.bhelPrefsDataStore.data.map { prefs ->
@@ -33,7 +34,8 @@ class UserPreferencesRepository(private val context: Context) {
             candidateName = prefs[Keys.CANDIDATE_NAME] ?: "BHEL Aspirant",
             targetExamEpochDay = prefs[Keys.TARGET_EXAM_EPOCH_DAY] ?: DEFAULT_EXAM_EPOCH_DAY,
             dailyTargetMinutes = prefs[Keys.DAILY_TARGET_MINUTES] ?: 480,
-            lastTopicId = prefs[Keys.LAST_TOPIC_ID] ?: "ee_05_machines"
+            lastTopicId = prefs[Keys.LAST_TOPIC_ID] ?: "ee_05_machines",
+            plannerStartEpochDay = prefs[Keys.PLANNER_START_EPOCH_DAY] ?: 0L
         )
     }
 
@@ -56,6 +58,10 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setLastTopicId(topicId: String) {
         context.bhelPrefsDataStore.edit { it[Keys.LAST_TOPIC_ID] = topicId }
+    }
+
+    suspend fun setPlannerStartEpochDay(epochDay: Long) {
+        context.bhelPrefsDataStore.edit { it[Keys.PLANNER_START_EPOCH_DAY] = epochDay }
     }
 
     companion object {

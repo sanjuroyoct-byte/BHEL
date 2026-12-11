@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableStateOf
+import com.example.data.model.BhelSubjects
 import com.example.data.model.PracticeQuestion
 import com.example.ui.BhelUiState
 import com.example.ui.components.BhelCard
@@ -79,13 +81,27 @@ fun PracticeScreen(
         listOf("All", "Weak Topics") + uiState.allQuestions.map { it.subject }.distinct()
     }
 
-    val filteredQuestions = remember(uiState.allQuestions, selectedSubject, weakOnly, weakTopicIds) {
+    val eeTopics = remember(uiState.syllabusTopics) {
+        uiState.syllabusTopics.filter { it.subject == BhelSubjects.ELECTRICAL_ENGINEERING }
+    }
+    var selectedTopicId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedSubject, weakOnly) {
+        if (selectedSubject != BhelSubjects.ELECTRICAL_ENGINEERING || weakOnly) {
+            selectedTopicId = null
+        }
+    }
+
+    val filteredQuestions = remember(uiState.allQuestions, selectedSubject, weakOnly, weakTopicIds, selectedTopicId) {
         when {
             weakOnly || selectedSubject == "Weak Topics" -> {
                 val weakList = uiState.allQuestions.filter { it.topicId in weakTopicIds }
                 weakList.ifEmpty { uiState.allQuestions }
             }
             selectedSubject == "All" -> uiState.allQuestions
+            selectedSubject == BhelSubjects.ELECTRICAL_ENGINEERING && selectedTopicId != null -> {
+                uiState.allQuestions.filter { it.topicId == selectedTopicId }
+            }
             else -> uiState.allQuestions.filter { it.subject == selectedSubject }
         }
     }
@@ -94,7 +110,7 @@ fun PracticeScreen(
     val sessionAnswers = remember { mutableStateMapOf<String, Int>() }
     var sessionStreak by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(selectedSubject, weakOnly, filteredQuestions.size) {
+    LaunchedEffect(selectedSubject, weakOnly, selectedTopicId, filteredQuestions.size) {
         currentIndex = 0
     }
 
@@ -121,12 +137,17 @@ fun PracticeScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Topic-Wise MCQ Drill",
+                                text = "Exam-Style Practice Drill",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "${uiState.totalPracticeSolved}/${uiState.allQuestions.size} bank questions solved · ${uiState.practiceAccuracyPercent}% accuracy",
+                                text = "${uiState.totalPracticeSolved}/${uiState.allQuestions.size} practice questions solved · ${uiState.practiceAccuracyPercent}% accuracy",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Original exam-style practice questions (not official BHEL papers)",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -146,22 +167,44 @@ fun PracticeScreen(
             }
 
             item(key = "practice_filters") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(subjects) { item ->
-                        val isSelected = (weakOnly && item == "Weak Topics") ||
-                            (!weakOnly && selectedSubject == item)
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                if (item == "Weak Topics") {
-                                    onSelectFilter("All", true)
-                                } else {
-                                    onSelectFilter(item, false)
-                                }
-                            },
-                            label = { Text(item) },
-                            modifier = Modifier.testTag("practice_chip_${item.lowercase().replace(" ", "_")}")
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(subjects) { item ->
+                            val isSelected = (weakOnly && item == "Weak Topics") ||
+                                (!weakOnly && selectedSubject == item)
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    if (item == "Weak Topics") {
+                                        onSelectFilter("All", true)
+                                    } else {
+                                        onSelectFilter(item, false)
+                                    }
+                                },
+                                label = { Text(item) },
+                                modifier = Modifier.testTag("practice_chip_${item.lowercase().replace(" ", "_")}")
+                            )
+                        }
+                    }
+
+                    if (!weakOnly && selectedSubject == BhelSubjects.ELECTRICAL_ENGINEERING && eeTopics.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedTopicId == null,
+                                    onClick = { selectedTopicId = null },
+                                    label = { Text("All 11 EE Topics") }
+                                )
+                            }
+                            items(eeTopics, key = { it.id }) { topic ->
+                                FilterChip(
+                                    selected = selectedTopicId == topic.id,
+                                    onClick = { selectedTopicId = topic.id },
+                                    label = { Text(topic.title) },
+                                    modifier = Modifier.testTag("practice_topic_${topic.id}")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -175,7 +218,7 @@ fun PracticeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "QUESTION ${currentIndex + 1} / ${filteredQuestions.size}",
+                                text = "PRACTICE QUESTION ${currentIndex + 1} / ${filteredQuestions.size}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ext.tealAccent
                             )

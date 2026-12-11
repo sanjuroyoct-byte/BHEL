@@ -9,23 +9,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Flag
@@ -39,10 +37,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +91,7 @@ fun SubtopicChecklistRow(
     subtopic: SyllabusSubtopicEntity,
     subtitle: String? = null,
     onToggleChecked: () -> Unit,
+    onToggleBookmark: () -> Unit,
     onClickRow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -111,7 +108,7 @@ fun SubtopicChecklistRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Checkbox(
                 checked = subtopic.isCompleted,
@@ -162,9 +159,19 @@ fun SubtopicChecklistRow(
                     }
                 }
             }
+            IconButton(
+                onClick = onToggleBookmark,
+                modifier = Modifier.testTag("subtopic_bookmark_${subtopic.id}")
+            ) {
+                Icon(
+                    imageVector = if (subtopic.isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                    contentDescription = if (subtopic.isBookmarked) "Remove bookmark" else "Bookmark lesson",
+                    tint = if (subtopic.isBookmarked) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Open subtopic details",
+                contentDescription = "Open subtopic lesson",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -180,6 +187,7 @@ fun TopicDetailPage(
     onToggleTopicWeak: () -> Unit,
     onToggleTopicRevision: () -> Unit,
     onToggleSubtopicCompleted: (SyllabusSubtopicEntity) -> Unit,
+    onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit,
     onOpenSubtopic: (String) -> Unit,
     onPracticeSubject: () -> Unit,
     modifier: Modifier = Modifier
@@ -198,6 +206,7 @@ fun TopicDetailPage(
                 "Completed" -> sub.status == SyllabusStatus.COMPLETED
                 "Pending" -> sub.status == SyllabusStatus.PENDING
                 "Revision Due" -> sub.status == SyllabusStatus.REVISION_DUE
+                "Bookmarked" -> sub.isBookmarked
                 else -> true
             }
         }
@@ -352,14 +361,14 @@ fun TopicDetailPage(
 
             item(key = "subtopics_header") {
                 SectionHeader(
-                    title = "Official Syllabus Subtopics (${subtopics.size})",
-                    subtitle = "Check off each subtopic or tap to open its study page"
+                    title = "Syllabus Lessons (${subtopics.size})",
+                    subtitle = "Tap any subtopic for the full 9-part beginner lesson, diagram & practice MCQs"
                 )
             }
 
             item(key = "subtopic_status_chips") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("All", "Pending", "Completed", "Revision Due")) { chip ->
+                    items(listOf("All", "Pending", "Completed", "Revision Due", "Bookmarked")) { chip ->
                         FilterChip(
                             selected = filter == chip,
                             onClick = { filter = chip },
@@ -372,8 +381,9 @@ fun TopicDetailPage(
             items(filteredSubtopics, key = { it.id }) { subtopic ->
                 SubtopicChecklistRow(
                     subtopic = subtopic,
-                    subtitle = "Subtopic ${subtopic.sortOrder} of ${subtopics.size}",
+                    subtitle = "Lesson ${subtopic.sortOrder} of ${subtopics.size} · Tap to study",
                     onToggleChecked = { onToggleSubtopicCompleted(subtopic) },
+                    onToggleBookmark = { onToggleSubtopicBookmark(subtopic) },
                     onClickRow = { onOpenSubtopic(subtopic.id) }
                 )
             }
@@ -438,7 +448,7 @@ fun TopicDetailPage(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "High-Yield Formulas",
+                            text = "Quick Topic Formulas",
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -447,256 +457,6 @@ fun TopicDetailPage(
                         topic.formulas.forEach { formula ->
                             FormulaBlock(formula = formula)
                         }
-                    }
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-        }
-    }
-}
-
-@Composable
-fun SubtopicDetailPage(
-    topic: SyllabusTopicEntity,
-    subtopic: SyllabusSubtopicEntity,
-    siblings: List<SyllabusSubtopicEntity>,
-    onBack: () -> Unit,
-    onToggleCompleted: () -> Unit,
-    onToggleRevisionDue: () -> Unit,
-    onToggleWeak: () -> Unit,
-    onSaveNotes: (String) -> Unit,
-    onNavigateSibling: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ext = BhelTheme.extendedColors
-    val currentIdx = siblings.indexOfFirst { it.id == subtopic.id }
-    val prevSibling = siblings.getOrNull(currentIdx - 1)
-    val nextSibling = siblings.getOrNull(currentIdx + 1)
-
-    var notesDraft by remember(subtopic.id) { mutableStateOf(subtopic.personalNotes) }
-    var savedFeedback by remember(subtopic.id) { mutableStateOf(false) }
-
-    LaunchedEffect(subtopic.personalNotes) {
-        if (notesDraft != subtopic.personalNotes && !savedFeedback) {
-            notesDraft = subtopic.personalNotes
-        }
-    }
-
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "subtopic_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("subtopic_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to topic checklist"
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${topic.subject} › ${topic.title}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ext.tealAccent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Subtopic ${subtopic.sortOrder} of ${siblings.size}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-                    StatusBadgePill(status = subtopic.status)
-                }
-            }
-
-            item(key = "subtopic_main_card") {
-                BhelCard {
-                    Text(
-                        text = subtopic.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = subtopic.isCompleted,
-                            onCheckedChange = { onToggleCompleted() },
-                            colors = CheckboxDefaults.colors(checkedColor = ext.tealAccent),
-                            modifier = Modifier.testTag("subtopic_page_checkbox")
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (subtopic.isCompleted) "Subtopic Completed" else "Mark Subtopic Completed",
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = "Updates Topic ${topic.topicNumber} & Dashboard syllabus progress automatically",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onToggleRevisionDue,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("subtopic_revision_toggle")
-                        ) {
-                            Icon(
-                                imageVector = if (subtopic.needsRevision) Icons.Filled.Flag else Icons.Outlined.Flag,
-                                contentDescription = null,
-                                tint = if (subtopic.needsRevision) ext.warning else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (subtopic.needsRevision) "Revision Due" else "Set Rev. Due")
-                        }
-                        OutlinedButton(
-                            onClick = onToggleWeak,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("subtopic_weak_toggle")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.WarningAmber,
-                                contentDescription = null,
-                                tint = if (subtopic.isWeak) ext.danger else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (subtopic.isWeak) "Weak Marked" else "Flag Weak")
-                        }
-                    }
-                }
-            }
-
-            item(key = "subtopic_notes_card") {
-                BhelCard {
-                    Text(
-                        text = "Personal Revision Notes & Formulas",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Saved locally on this device for quick last-week revision.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = notesDraft,
-                        onValueChange = {
-                            notesDraft = it
-                            savedFeedback = false
-                        },
-                        placeholder = { Text("Jot down shortcuts, textbook page numbers, tricky MCQ points…") },
-                        minLines = 4,
-                        maxLines = 8,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("subtopic_notes_input")
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (savedFeedback) "Saved locally" else "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ext.success
-                        )
-                        Button(
-                            onClick = {
-                                onSaveNotes(notesDraft)
-                                savedFeedback = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
-                            modifier = Modifier.testTag("save_subtopic_notes_button")
-                        ) {
-                            Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Save Notes")
-                        }
-                    }
-                }
-            }
-
-            item(key = "parent_topic_formulas") {
-                BhelCard {
-                    Text(
-                        text = "Topic Reference Formulas (${topic.title})",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        topic.formulas.forEach { formula ->
-                            FormulaBlock(formula = formula)
-                        }
-                    }
-                }
-            }
-
-            item(key = "sibling_nav") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { prevSibling?.let { onNavigateSibling(it.id) } },
-                        enabled = prevSibling != null,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("prev_subtopic_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Previous")
-                    }
-                    Button(
-                        onClick = { nextSibling?.let { onNavigateSibling(it.id) } },
-                        enabled = nextSibling != null,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("next_subtopic_button")
-                    ) {
-                        Text("Next Subtopic")
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 }
             }

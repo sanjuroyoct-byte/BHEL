@@ -71,6 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.model.PlannerTaskEntity
+import com.example.data.model.PlannerTaskType
 import com.example.data.model.StudyBlockEntity
 import com.example.data.model.StudyBlockType
 import com.example.data.model.SyllabusTopicEntity
@@ -100,12 +102,22 @@ fun DashboardScreen(
     onAddStudyBlock: (String, String, String, Int, StudyBlockType) -> Unit,
     onResetTodayPlan: () -> Unit,
     onOpenLearnTab: () -> Unit,
+    onOpenLearnSubtopic: (String) -> Unit,
     onOpenTopicDetail: (String) -> Unit,
     onOpenPracticeWeak: (String) -> Unit,
     onOpenMockTestTab: () -> Unit,
+    onOpenFullPlanner: () -> Unit,
+    onTogglePlannerTask: (PlannerTaskEntity) -> Unit,
+    onRecordPlannerTaskScore: (PlannerTaskEntity, Int, Int) -> Unit,
+    onCyclePlannerRevision: (PlannerTaskEntity) -> Unit,
+    onStartPlannerTimer: (PlannerTaskEntity) -> Unit,
+    onUpdateDailyStudyMinutes: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showAddBlockDialog by remember { mutableStateOf(false) }
+    var showEditHoursDialog by remember { mutableStateOf(false) }
+    var scoreDialogTask by remember { mutableStateOf<PlannerTaskEntity?>(null) }
+    val todayPlannerTasks = uiState.plannerTasksByDay[uiState.currentStudyDay].orEmpty()
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -193,48 +205,80 @@ fun DashboardScreen(
                 }
             }
 
-            // 3. Today's 8-Hour Study Plan
+            // 3. Today's Personalised Study Plan (Day X of Timetable)
             item(key = "study_plan_header") {
                 val plannedHrs = uiState.plannedStudyMinutes / 60f
                 val doneHrs = uiState.completedStudyMinutes / 60f
                 SectionHeader(
-                    title = "Today's 8-Hour Study Plan",
-                    subtitle = String.format(Locale.US, "%.1f / %.1f hrs completed · Tap to check off", doneHrs, plannedHrs),
-                    actionLabel = "+ Add",
-                    actionTestTag = "add_study_block_button",
-                    onActionClick = { showAddBlockDialog = true }
+                    title = "Today's Study Plan (Day ${uiState.currentStudyDay})",
+                    subtitle = String.format(
+                        Locale.US,
+                        "%.1f / %.1f hrs · %d/%d tasks · Overall syllabus %d%%",
+                        doneHrs,
+                        plannedHrs,
+                        todayPlannerTasks.count { it.isCompleted },
+                        todayPlannerTasks.size,
+                        uiState.overallSyllabusPercent
+                    ),
+                    actionLabel = "Full Planner →",
+                    actionTestTag = "open_full_planner_button",
+                    onActionClick = onOpenFullPlanner
                 )
             }
 
-            items(uiState.studyBlocks, key = { "block_${it.id}" }) { block ->
-                StudyPlanBlockRow(
-                    block = block,
-                    isTimerActive = focusTimer?.blockId == block.id,
-                    onToggleComplete = { onToggleBlock(block) },
-                    onStartTimer = { onStartBlockTimer(block) },
-                    onOpenLinkedTopic = { onOpenTopicDetail(block.topicId) }
-                )
-            }
+            if (todayPlannerTasks.isNotEmpty()) {
+                items(todayPlannerTasks, key = { "dash_plan_${it.id}" }) { task ->
+                    PlannerTaskCard(
+                        task = task,
+                        liveTopicScore = uiState.topicPracticeScores[task.topicId],
+                        onToggleCompleted = { onTogglePlannerTask(task) },
+                        onOpenLearn = { onOpenLearnSubtopic(task.subtopicId) },
+                        onOpenPractice = {
+                            if (task.typeEnum == PlannerTaskType.WEEKLY_TEST) {
+                                onOpenMockTestTab()
+                            } else {
+                                onOpenPracticeWeak(task.subject)
+                            }
+                        },
+                        onClickScore = { scoreDialogTask = task },
+                        onClickRevisionStatus = { onCyclePlannerRevision(task) },
+                        onStartTimer = { onStartPlannerTimer(task) }
+                    )
+                }
 
-            if (uiState.studyBlocks.any { it.isCompleted }) {
-                item(key = "reset_plan_row") {
+                item(key = "dashboard_planner_quick_actions") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        TextButton(
-                            onClick = onResetTodayPlan,
-                            modifier = Modifier.testTag("reset_daily_plan_button")
+                        OutlinedButton(
+                            onClick = { showEditHoursDialog = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dashboard_edit_hours_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Reset Today's Checkmarks")
+                            Text("Edit ${formatHoursReadable(uiState.preferences.dailyTargetMinutes)}/day")
+                        }
+                        Button(
+                            onClick = onOpenFullPlanner,
+                            colors = ButtonDefaults.buttonColors(containerColor = BhelTheme.extendedColors.tealAccent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dashboard_view_timetable_button")
+                        ) {
+                            Text("Day-Wise Timetable")
                         }
                     }
+                }
+            } else {
+                items(uiState.studyBlocks, key = { "block_${it.id}" }) { block ->
+                    StudyPlanBlockRow(
+                        block = block,
+                        isTimerActive = focusTimer?.blockId == block.id,
+                        onToggleComplete = { onToggleBlock(block) },
+                        onStartTimer = { onStartBlockTimer(block) },
+                        onOpenLinkedTopic = { onOpenTopicDetail(block.topicId) }
+                    )
                 }
             }
 
@@ -303,6 +347,28 @@ fun DashboardScreen(
             onAdd = { slot, title, subject, minutes, type ->
                 onAddStudyBlock(slot, title, subject, minutes, type)
                 showAddBlockDialog = false
+            }
+        )
+    }
+
+    if (showEditHoursDialog) {
+        EditDailyStudyTimeDialog(
+            currentMinutes = uiState.preferences.dailyTargetMinutes,
+            onDismiss = { showEditHoursDialog = false },
+            onSaveMinutes = { mins ->
+                onUpdateDailyStudyMinutes(mins)
+                showEditHoursDialog = false
+            }
+        )
+    }
+
+    scoreDialogTask?.let { task ->
+        LogTaskScoreDialog(
+            task = task,
+            onDismiss = { scoreDialogTask = null },
+            onSaveScore = { correct, total ->
+                onRecordPlannerTaskScore(task, correct, total)
+                scoreDialogTask = null
             }
         )
     }
@@ -569,8 +635,9 @@ private fun DailyCompletionSummaryCard(
     onOpenMockTest: () -> Unit
 ) {
     val ext = BhelTheme.extendedColors
-    val completedBlocks = uiState.studyBlocks.count { it.isCompleted }
-    val totalBlocks = uiState.studyBlocks.size
+    val todayTasks = uiState.plannerTasksByDay[uiState.currentStudyDay].orEmpty()
+    val completedBlocks = if (todayTasks.isNotEmpty()) todayTasks.count { it.isCompleted } else uiState.studyBlocks.count { it.isCompleted }
+    val totalBlocks = if (todayTasks.isNotEmpty()) todayTasks.size else uiState.studyBlocks.size
 
     BhelCard {
         Row(
@@ -598,7 +665,7 @@ private fun DailyCompletionSummaryCard(
                 Text(
                     text = String.format(
                         Locale.US,
-                        "%.1f of %.1f study hours logged (%d/%d blocks)",
+                        "%.1f of %.1f study hours logged (%d/%d tasks)",
                         doneHours,
                         totalHours,
                         completedBlocks,

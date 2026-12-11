@@ -1,9 +1,11 @@
 package com.example
 
+import com.example.data.learning.LearningContentEngine
 import com.example.data.model.BhelSubjects
 import com.example.data.seed.BhelSeedContent
 import com.example.data.seed.OfficialSyllabusSeed
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,6 +71,52 @@ class SyllabusIntegrityTest {
         }
         BhelSeedContent.questionBank.forEach { q ->
             assertTrue("Invalid question topicId: ${q.topicId}", q.topicId in validTopicIds)
+        }
+    }
+
+    @Test
+    fun `every syllabus subtopic has a complete 9-part beginner lesson and properly labeled practice MCQs`() {
+        val topicsById = OfficialSyllabusSeed.officialTopics.associateBy { it.id }
+        val subtopics = OfficialSyllabusSeed.officialSubtopics
+        assertTrue(subtopics.isNotEmpty())
+
+        subtopics.forEach { sub ->
+            val topic = requireNotNull(topicsById[sub.topicId]) { "Missing topic for ${sub.id}" }
+            val lesson = LearningContentEngine.getLessonForSubtopic(sub, topic)
+
+            assertTrue("Explanation missing for ${sub.id}", lesson.beginnerExplanation.isNotEmpty())
+            assertTrue("Definitions missing for ${sub.id}", lesson.definitions.isNotEmpty())
+            assertTrue("Formulas missing for ${sub.id}", lesson.formulas.isNotEmpty())
+            lesson.formulas.forEach { f ->
+                assertTrue("Formula units missing for ${sub.id}", f.symbolsAndUnits.isNotBlank())
+            }
+            assertTrue("Solved numericals missing for ${sub.id}", lesson.solvedNumericals.isNotEmpty())
+            assertTrue("Exam points missing for ${sub.id}", lesson.examPoints.isNotEmpty())
+            assertTrue("Common mistakes missing for ${sub.id}", lesson.commonMistakes.isNotEmpty())
+            assertTrue("Practice MCQs missing for ${sub.id}", lesson.practiceMcqs.isNotEmpty())
+            lesson.practiceMcqs.forEach { mcq ->
+                assertTrue(
+                    "Practice MCQ must be explicitly labeled as Practice Question: ${mcq.label}",
+                    mcq.label.contains("Practice Question", ignoreCase = true)
+                )
+                assertFalse(
+                    "Must never label generated MCQ as official PYQ",
+                    mcq.label.contains("Official PYQ", ignoreCase = true)
+                )
+                assertEquals(4, mcq.options.size)
+                assertTrue(mcq.correctIndex in 0..3)
+            }
+            assertTrue("Revision notes missing for ${sub.id}", lesson.shortRevisionNotes.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `formula book covers all 4 main subjects`() {
+        val entries = LearningContentEngine.getAllFormulaBookEntries()
+        assertTrue("Formula book should have many entries", entries.size >= 40)
+        val coveredSubjects = entries.map { it.subject }.toSet()
+        BhelSubjects.orderedMainSubjects.forEach { subject ->
+            assertTrue("Formula book missing subject: $subject", subject in coveredSubjects)
         }
     }
 }

@@ -4,11 +4,16 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BhelRepository
+import com.example.data.exam.ExamScoreReport
+import com.example.data.exam.ExamScoringEngine
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.model.BhelSubjects
 import com.example.data.model.MockTestBlueprint
 import com.example.data.model.MockTestResultEntity
+import com.example.data.model.PlannerRevisionStatus
+import com.example.data.model.PlannerTaskEntity
+import com.example.data.model.PlannerTaskType
 import com.example.data.model.PracticeAttemptEntity
 import com.example.data.model.PracticeQuestion
 import com.example.data.model.StudyBlockEntity
@@ -35,8 +40,21 @@ import java.util.TimeZone
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+enum class HomeWorkspaceTab(val label: String) {
+    DASHBOARD("Dashboard"),
+    PLANNER("Study Planner")
+}
+
+enum class LearnWorkspaceSection(val label: String) {
+    LEARN("Learn"),
+    FORMULA_BOOK("Formula Book"),
+    NOTES("Notes"),
+    REVISION("Revision")
+}
+
 data class ActiveFocusTimer(
     val blockId: Int,
+    val taskId: String? = null,
     val blockTitle: String,
     val remainingSeconds: Int,
     val totalSeconds: Int,
@@ -52,7 +70,8 @@ data class ActiveMockSession(
     val remainingSeconds: Int,
     val totalSeconds: Int,
     val isSubmitted: Boolean = false,
-    val lastResult: MockTestResultEntity? = null
+    val lastResult: MockTestResultEntity? = null,
+    val scoreReport: ExamScoreReport? = null
 )
 
 data class BhelUiState(
@@ -82,7 +101,17 @@ data class BhelUiState(
     val totalPracticeSolved: Int = 0,
     val practiceAccuracyPercent: Int = 0,
     val allQuestions: List<PracticeQuestion> = emptyList(),
-    val mockBlueprints: List<MockTestBlueprint> = emptyList()
+    val mockBlueprints: List<MockTestBlueprint> = emptyList(),
+    // Personalised Day-Wise Study Planner state
+    val plannerTasks: List<PlannerTaskEntity> = emptyList(),
+    val plannerTasksByDay: Map<Int, List<PlannerTaskEntity>> = emptyMap(),
+    val totalPlannerDays: Int = 1,
+    val currentStudyDay: Int = 1,
+    val plannerStartEpochDay: Long = 0L,
+    val missedTasksCount: Int = 0,
+    val weakRevisionTasksCount: Int = 0,
+    val weeklyTestDays: List<Int> = emptyList(),
+    val topicPracticeScores: Map<String, Pair<Int, Int>> = emptyMap()
 )
 
 private data class BaseLocalData(
@@ -92,12 +121,27 @@ private data class BaseLocalData(
     val subtopics: List<SyllabusSubtopicEntity>
 )
 
+private data class AssessmentAndPlannerData(
+    val attempts: List<PracticeAttemptEntity>,
+    val mockResults: List<MockTestResultEntity>,
+    val plannerTasks: List<PlannerTaskEntity>
+)
+
 class BhelPrepViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = BhelRepository(
         database = BhelDatabase.getInstance(application),
         prefsRepo = UserPreferencesRepository(application)
     )
+
+    private val _activeHomeTab = MutableStateFlow(HomeWorkspaceTab.DASHBOARD)
+    val activeHomeTab: StateFlow<HomeWorkspaceTab> = _activeHomeTab.asStateFlow()
+
+    private val _selectedPlannerDay = MutableStateFlow(1)
+    val selectedPlannerDay: StateFlow<Int> = _selectedPlannerDay.asStateFlow()
+
+    private val _activeLearnSection = MutableStateFlow(LearnWorkspaceSection.LEARN)
+    val activeLearnSection: StateFlow<LearnWorkspaceSection> = _activeLearnSection.asStateFlow()
 
     private val _selectedSubjectForLearn = MutableStateFlow<String?>(null)
     val selectedSubjectForLearn: StateFlow<String?> = _selectedSubjectForLearn.asStateFlow()
@@ -122,9 +166,12 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     val activeMock: StateFlow<ActiveMockSession?> = _activeMock.asStateFlow()
     private var mockTimerJob: Job? = null
 
+    private val _reviewingSavedMock = MutableStateFlow<MockTestResultEntity?>(null)
+    val reviewingSavedMock: StateFlow<MockTestResultEntity?> = _reviewingSavedMock.asStateFlow()
+
     init {
         viewModelScope.launch {
-            repository.ensureSeeded()
+            repository.ensureSeeded(currentEpochDay())
         }
     }
 
@@ -137,25 +184,63 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         BaseLocalData(prefs, blocks, topics, subtopics)
     }
 
+    private val assessmentAndPlannerFlow = combine(
+        repository.practiceAttemptsFlow,
+        repository.mockTestResultsFlow,
+        repository.plannerTasksFlow
+    ) { attempts, mockResults, plannerTasks ->
+        AssessmentAndPlannerData(attempts, mockResults, plannerTasks)
+    }
+
     val uiState: StateFlow<BhelUiState> = combine(
         baseDataFlow,
-        repository.practiceAttemptsFlow,
-        repository.mockTestResultsFlow
-    ) { base, attempts, mockResults ->
+        assessmentAndPlannerFlow
+    ) { base, extra ->
         val prefs = base.prefs
         val blocks = base.blocks
         val topics = base.topics
         val subtopics = base.subtopics
+        val attempts = extra.attempts
+        val mockResults = extra.mockResults
+        val plannerTasks = extra.plannerTasks
 
         val todayEpochDay = currentEpochDay()
         val daysLeft = max(0, (prefs.targetExamEpochDay - todayEpochDay).toInt())
         val todayKey = currentDayKey()
 
-        val plannedMins = blocks.sumOf { it.durationMinutes }.takeIf { it > 0 } ?: prefs.dailyTargetMinutes
-        val completedMins = blocks.filter { it.isCompleted }.sumOf { it.durationMinutes }
+        val effectiveStartDay = if (prefs.plannerStartEpochDay > 0L) prefs.plannerStartEpochDay else todayEpochDay
+        val tasksByDay = plannerTasks.groupBy { it.dayNumber }
+            .mapValues { (_, list) -> list.sortedBy { it.sortOrder } }
+        val totalDays = max(1, plannerTasks.maxOfOrNull { it.dayNumber } ?: 1)
+        val rawStudyDay = max(1, (todayEpochDay - effectiveStartDay + 1L).toInt())
+        val currentStudyDay = rawStudyDay.coerceAtMost(totalDays)
+
+        val todayPlannerTasks = tasksByDay[currentStudyDay].orEmpty()
+        val plannedMins = if (todayPlannerTasks.isNotEmpty()) {
+            todayPlannerTasks.sumOf { it.durationMinutes }
+        } else {
+            blocks.sumOf { it.durationMinutes }.takeIf { it > 0 } ?: prefs.dailyTargetMinutes
+        }
+        val completedMins = if (todayPlannerTasks.isNotEmpty()) {
+            todayPlannerTasks.filter { it.isCompleted }.sumOf { it.durationMinutes }
+        } else {
+            blocks.filter { it.isCompleted }.sumOf { it.durationMinutes }
+        }
         val dailyPct = if (plannedMins > 0) {
             ((completedMins.toFloat() / plannedMins.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
         } else 0
+
+        val missedCount = plannerTasks.count { !it.isCompleted && it.dayNumber < currentStudyDay }
+        val weakRevCount = plannerTasks.count { !it.isCompleted && it.typeEnum == PlannerTaskType.WEAK_REVISION }
+        val weeklyTestDays = tasksByDay.entries
+            .filter { (_, dayTasks) -> dayTasks.any { it.typeEnum == PlannerTaskType.WEEKLY_TEST } }
+            .map { it.key }
+            .sorted()
+
+        val topicPracticeScores = attempts.groupBy { it.topicId }.mapValues { (_, topicAttempts) ->
+            val latestByQuestion = topicAttempts.distinctBy { it.questionId }
+            latestByQuestion.count { it.isCorrect } to latestByQuestion.size
+        }
 
         val subtopicsByTopic = subtopics.groupBy { it.topicId }
             .mapValues { (_, list) -> list.sortedBy { it.sortOrder } }
@@ -243,7 +328,16 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             totalPracticeSolved = distinctAttempted.size,
             practiceAccuracyPercent = accuracyPct,
             allQuestions = repository.allQuestions,
-            mockBlueprints = repository.mockBlueprints
+            mockBlueprints = repository.mockBlueprints,
+            plannerTasks = plannerTasks,
+            plannerTasksByDay = tasksByDay,
+            totalPlannerDays = totalDays,
+            currentStudyDay = currentStudyDay,
+            plannerStartEpochDay = effectiveStartDay,
+            missedTasksCount = missedCount,
+            weakRevisionTasksCount = weakRevCount,
+            weeklyTestDays = weeklyTestDays,
+            topicPracticeScores = topicPracticeScores
         )
     }.stateIn(
         scope = viewModelScope,
@@ -254,7 +348,87 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         )
     )
 
-    // Study plan actions
+    // Home & Personalised Study Planner Actions
+    fun setHomeWorkspaceTab(tab: HomeWorkspaceTab) {
+        _activeHomeTab.value = tab
+    }
+
+    fun selectPlannerDay(dayNumber: Int) {
+        val maxDay = uiState.value.totalPlannerDays.coerceAtLeast(1)
+        _selectedPlannerDay.value = dayNumber.coerceIn(1, maxDay)
+    }
+
+    fun togglePlannerTaskCompleted(task: PlannerTaskEntity) {
+        viewModelScope.launch {
+            repository.togglePlannerTaskCompleted(task)
+        }
+    }
+
+    fun recordPlannerTaskScore(task: PlannerTaskEntity, correct: Int, total: Int) {
+        val studyDay = uiState.value.currentStudyDay
+        viewModelScope.launch {
+            repository.recordPlannerTaskScore(task, correct, total, studyDay)
+        }
+    }
+
+    fun cyclePlannerTaskRevisionStatus(task: PlannerTaskEntity) {
+        val next = task.revisionStatusEnum.nextCycle()
+        viewModelScope.launch {
+            repository.setPlannerTaskRevisionStatus(task, next)
+        }
+    }
+
+    fun setPlannerTaskRevisionStatus(task: PlannerTaskEntity, status: PlannerRevisionStatus) {
+        viewModelScope.launch {
+            repository.setPlannerTaskRevisionStatus(task, status)
+        }
+    }
+
+    fun updateDailyStudyTimeMinutes(minutes: Int) {
+        val currentDay = uiState.value.currentStudyDay
+        viewModelScope.launch {
+            repository.updateDailyStudyTimeAndRebalance(minutes, currentDay)
+        }
+    }
+
+    fun rescheduleMissedDays() {
+        val currentDay = uiState.value.currentStudyDay
+        viewModelScope.launch {
+            repository.rescheduleMissedDays(currentDay)
+            _selectedPlannerDay.value = currentDay
+        }
+    }
+
+    fun markSelectedDayMissedAndShift() {
+        val day = _selectedPlannerDay.value
+        viewModelScope.launch {
+            repository.shiftSelectedDayForward(day)
+            _selectedPlannerDay.value = day + 1
+        }
+    }
+
+    fun syncAutoWeakTopicRevisions() {
+        val currentDay = uiState.value.currentStudyDay
+        viewModelScope.launch {
+            repository.syncAllWeakTopicRevisions(currentDay)
+        }
+    }
+
+    fun startPlannerTaskFocusTimer(task: PlannerTaskEntity) {
+        focusTimerJob?.cancel()
+        val durationSec = (task.durationMinutes.coerceIn(15, 120)) * 60
+        _focusTimer.value = ActiveFocusTimer(
+            blockId = -1,
+            taskId = task.id,
+            blockTitle = "${task.topicTitle}: ${task.subtopicTitle}",
+            remainingSeconds = durationSec,
+            totalSeconds = durationSec,
+            isRunning = true
+        )
+        runFocusTicker()
+    }
+
+    // Legacy Study block actions (kept for backwards compatibility)
     fun toggleStudyBlock(block: StudyBlockEntity) {
         viewModelScope.launch {
             repository.toggleStudyBlock(block.id, !block.isCompleted)
@@ -289,12 +463,13 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // Focus timer actions
+    // Focus timer actions (never auto-completes any task or topic!)
     fun startFocusTimer(block: StudyBlockEntity) {
         focusTimerJob?.cancel()
         val durationSec = (block.durationMinutes.coerceAtMost(90)) * 60
         _focusTimer.value = ActiveFocusTimer(
             blockId = block.id,
+            taskId = null,
             blockTitle = block.title,
             remainingSeconds = durationSec,
             totalSeconds = durationSec,
@@ -324,7 +499,14 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         focusTimerJob?.cancel()
         _focusTimer.value = null
         viewModelScope.launch {
-            repository.toggleStudyBlock(current.blockId, true)
+            if (current.taskId != null) {
+                val task = uiState.value.plannerTasks.firstOrNull { it.id == current.taskId }
+                if (task != null && !task.isCompleted) {
+                    repository.togglePlannerTaskCompleted(task)
+                }
+            } else if (current.blockId > 0) {
+                repository.toggleStudyBlock(current.blockId, true)
+            }
         }
     }
 
@@ -336,8 +518,8 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 val current = _focusTimer.value ?: break
                 if (!current.isRunning) break
                 if (current.remainingSeconds <= 1) {
-                    repository.toggleStudyBlock(current.blockId, true)
-                    _focusTimer.value = null
+                    // Never auto-mark any topic or task complete — wait for explicit user confirmation!
+                    _focusTimer.value = current.copy(remainingSeconds = 0, isRunning = false)
                     break
                 } else {
                     _focusTimer.value = current.copy(remainingSeconds = current.remainingSeconds - 1)
@@ -347,7 +529,12 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Learn & Syllabus 3-level navigation (Subjects -> Topics -> Subtopic Page)
+    fun setLearnWorkspaceSection(section: LearnWorkspaceSection) {
+        _activeLearnSection.value = section
+    }
+
     fun openSubjectInLearn(subject: String?) {
+        _activeLearnSection.value = LearnWorkspaceSection.LEARN
         _selectedSubjectForLearn.value = subject
         _selectedTopicForLearn.value = null
         _selectedSubtopicForLearn.value = null
@@ -358,6 +545,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         if (topic != null) {
             _selectedSubjectForLearn.value = topic.subject
         }
+        _activeLearnSection.value = LearnWorkspaceSection.LEARN
         _selectedTopicForLearn.value = topicId
         _selectedSubtopicForLearn.value = null
         viewModelScope.launch {
@@ -366,6 +554,12 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openSubtopicInLearn(subtopicId: String) {
+        val sub = uiState.value.allSubtopics.firstOrNull { it.id == subtopicId }
+        if (sub != null) {
+            _selectedSubjectForLearn.value = sub.subject
+            _selectedTopicForLearn.value = sub.topicId
+        }
+        _activeLearnSection.value = LearnWorkspaceSection.LEARN
         _selectedSubtopicForLearn.value = subtopicId
     }
 
@@ -391,8 +585,15 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleSubtopicWeak(subtopic: SyllabusSubtopicEntity) {
+        val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
-            repository.setSubtopicWeak(subtopic, !subtopic.isWeak)
+            repository.setSubtopicWeak(subtopic, !subtopic.isWeak, currentDay)
+        }
+    }
+
+    fun toggleSubtopicBookmark(subtopic: SyllabusSubtopicEntity) {
+        viewModelScope.launch {
+            repository.setSubtopicBookmarked(subtopic, !subtopic.isBookmarked)
         }
     }
 
@@ -416,8 +617,9 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleTopicWeak(topicId: String, isWeak: Boolean) {
+        val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
-            repository.setTopicWeakFlag(topicId, isWeak)
+            repository.setTopicWeakFlag(topicId, isWeak, currentDay)
         }
     }
 
@@ -434,20 +636,17 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun submitPracticeAnswer(question: PracticeQuestion, selectedIndex: Int) {
+        val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
-            repository.recordPracticeAttempt(question, selectedIndex)
+            repository.recordPracticeAttempt(question, selectedIndex, currentDay)
         }
     }
 
     // Mock Test Simulator actions
     fun startMockTest(blueprint: MockTestBlueprint) {
         mockTimerJob?.cancel()
-        val pool = if (blueprint.subjectsFilter == null) {
-            repository.allQuestions
-        } else {
-            repository.allQuestions.filter { it.subject in blueprint.subjectsFilter }
-        }
-        val selectedQuestions = pool.take(blueprint.questionCount)
+        _reviewingSavedMock.value = null
+        val selectedQuestions = ExamScoringEngine.buildExamPaper(blueprint, repository.allQuestions)
         val totalSec = blueprint.durationMinutes * 60
         _activeMock.value = ActiveMockSession(
             blueprint = blueprint,
@@ -458,7 +657,8 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             remainingSeconds = totalSec,
             totalSeconds = totalSec,
             isSubmitted = false,
-            lastResult = null
+            lastResult = null,
+            scoreReport = null
         )
         runMockTicker()
     }
@@ -471,7 +671,7 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
                 val session = _activeMock.value ?: break
                 if (session.isSubmitted) break
                 if (session.remainingSeconds <= 1) {
-                    submitMockTest()
+                    submitMockTest(autoSubmitted = true)
                     break
                 } else {
                     _activeMock.update { it?.copy(remainingSeconds = it.remainingSeconds - 1) }
@@ -513,58 +713,66 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun submitMockTest() {
+    fun submitMockTest(autoSubmitted: Boolean = false) {
         val session = _activeMock.value ?: return
         if (session.isSubmitted) return
         mockTimerJob?.cancel()
 
-        var correct = 0
-        var wrong = 0
-        var unattempted = 0
-        val wrongTopics = mutableSetOf<String>()
-
-        session.questions.forEach { q ->
-            val picked = session.answers[q.id]
-            when {
-                picked == null -> unattempted++
-                picked == q.correctIndex -> correct++
-                else -> {
-                    wrong++
-                    wrongTopics.add(q.topicId)
-                }
-            }
+        val report = ExamScoringEngine.evaluate(
+            questions = session.questions,
+            answers = session.answers,
+            positiveMark = session.blueprint.positiveMark,
+            negativeMark = session.blueprint.negativeMark
+        )
+        val elapsedSec = if (autoSubmitted) {
+            session.totalSeconds
+        } else {
+            (session.totalSeconds - session.remainingSeconds).coerceAtLeast(1)
         }
-
-        val netScore = (correct * session.blueprint.positiveMark) - (wrong * session.blueprint.negativeMark)
-        val maxScore = session.questions.size * session.blueprint.positiveMark
-        val attempted = correct + wrong
-        val accuracy = if (attempted > 0) ((correct.toFloat() / attempted) * 100f).roundToInt() else 0
-        val elapsedSec = (session.totalSeconds - session.remainingSeconds).coerceAtLeast(1)
 
         val result = MockTestResultEntity(
             testId = session.blueprint.id,
             testTitle = session.blueprint.title,
-            totalQuestions = session.questions.size,
-            correctCount = correct,
-            wrongCount = wrong,
-            unattemptedCount = unattempted,
-            netScore = netScore,
-            maxScore = maxScore,
-            accuracyPercent = accuracy,
+            totalQuestions = report.totalQuestions,
+            correctCount = report.correctCount,
+            wrongCount = report.incorrectCount,
+            unattemptedCount = report.unansweredCount,
+            netScore = report.netScore,
+            maxScore = report.maxScore,
+            negativeMarksDeducted = report.negativeMarksDeducted,
+            accuracyPercent = report.accuracyPercent,
             durationSeconds = elapsedSec,
-            dayKey = currentDayKey()
+            dayKey = currentDayKey(),
+            questionIdsSerialized = ExamScoringEngine.serializeIdList(session.questions.map { it.id }),
+            answersSerialized = ExamScoringEngine.serializeAnswers(session.answers),
+            markedForReviewSerialized = ExamScoringEngine.serializeIdList(session.markedForReview),
+            autoSubmitted = autoSubmitted
         )
 
-        _activeMock.value = session.copy(isSubmitted = true, lastResult = result)
+        _activeMock.value = session.copy(
+            remainingSeconds = if (autoSubmitted) 0 else session.remainingSeconds,
+            isSubmitted = true,
+            lastResult = result,
+            scoreReport = report
+        )
 
+        val currentDay = uiState.value.currentStudyDay
         viewModelScope.launch {
-            repository.saveMockTestResult(result, wrongTopics)
+            repository.saveMockTestResult(result, report.wrongTopicIds, currentDay)
         }
     }
 
     fun exitMockSession() {
         mockTimerJob?.cancel()
         _activeMock.value = null
+    }
+
+    fun openSavedMockReview(result: MockTestResultEntity) {
+        _reviewingSavedMock.value = result
+    }
+
+    fun closeSavedMockReview() {
+        _reviewingSavedMock.value = null
     }
 
     // Preferences & Profile actions
@@ -593,11 +801,14 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateDailyTargetHours(hours: Int) {
-        viewModelScope.launch { repository.setDailyTargetMinutes(hours * 60) }
+        updateDailyStudyTimeMinutes(hours * 60)
     }
 
     fun resetAllProgress() {
-        viewModelScope.launch { repository.resetAllUserProgress() }
+        viewModelScope.launch {
+            repository.resetAllUserProgress(currentEpochDay())
+            _selectedPlannerDay.value = 1
+        }
     }
 
     companion object {
@@ -620,11 +831,29 @@ class BhelPrepViewModel(application: Application) : AndroidViewModel(application
             return sdf.format(Date(epochDay * MILLIS_PER_DAY))
         }
 
+        fun formatShortDate(epochDay: Long): String {
+            val sdf = SimpleDateFormat("dd MMM", Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone("UTC")
+            return sdf.format(Date(epochDay * MILLIS_PER_DAY))
+        }
+
         fun formatDurationClock(totalSeconds: Int): String {
             val clamped = totalSeconds.coerceAtLeast(0)
             val mins = clamped / 60
             val secs = clamped % 60
             return String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+
+        fun formatExamClock(totalSeconds: Int): String {
+            val clamped = totalSeconds.coerceAtLeast(0)
+            val hours = clamped / 3600
+            val mins = (clamped % 3600) / 60
+            val secs = clamped % 60
+            return if (hours > 0) {
+                String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
+            } else {
+                String.format(Locale.US, "%02d:%02d", mins, secs)
+            }
         }
     }
 }

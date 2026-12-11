@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Public
@@ -32,10 +36,12 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +61,7 @@ import com.example.data.model.SyllabusStatus
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import com.example.ui.BhelUiState
+import com.example.ui.LearnWorkspaceSection
 import com.example.ui.components.BhelCard
 import com.example.ui.components.LinearMeterBar
 import com.example.ui.components.MetricPillBadge
@@ -65,9 +72,11 @@ import com.example.ui.theme.MonoFontFamily
 @Composable
 fun LearnScreen(
     uiState: BhelUiState,
+    activeSection: LearnWorkspaceSection,
     selectedSubject: String?,
     selectedTopicId: String?,
     selectedSubtopicId: String?,
+    onSelectSection: (LearnWorkspaceSection) -> Unit,
     onSelectSubject: (String?) -> Unit,
     onSelectTopic: (String) -> Unit,
     onCloseTopic: () -> Unit,
@@ -77,6 +86,7 @@ fun LearnScreen(
     onToggleTopicWeak: (String, Boolean) -> Unit,
     onToggleTopicRevision: (String, Boolean) -> Unit,
     onToggleSubtopicCompleted: (SyllabusSubtopicEntity) -> Unit,
+    onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit,
     onToggleSubtopicRevisionDue: (SyllabusSubtopicEntity) -> Unit,
     onToggleSubtopicWeak: (SyllabusSubtopicEntity) -> Unit,
     onSaveSubtopicNotes: (String, String) -> Unit,
@@ -89,8 +99,8 @@ fun LearnScreen(
     }
     val activeSubtopic = activeTopicSubtopics.firstOrNull { it.id == selectedSubtopicId }
 
-    // Level 3b: Dedicated Subtopic Page
-    if (activeTopic != null && activeSubtopic != null) {
+    // Level 3b: Full 9-section Beginner Lesson Page
+    if (activeSection == LearnWorkspaceSection.LEARN && activeTopic != null && activeSubtopic != null) {
         BackHandler(onBack = onCloseSubtopic)
         SubtopicDetailPage(
             topic = activeTopic,
@@ -98,6 +108,7 @@ fun LearnScreen(
             siblings = activeTopicSubtopics,
             onBack = onCloseSubtopic,
             onToggleCompleted = { onToggleSubtopicCompleted(activeSubtopic) },
+            onToggleBookmark = { onToggleSubtopicBookmark(activeSubtopic) },
             onToggleRevisionDue = { onToggleSubtopicRevisionDue(activeSubtopic) },
             onToggleWeak = { onToggleSubtopicWeak(activeSubtopic) },
             onSaveNotes = { notes -> onSaveSubtopicNotes(activeSubtopic.id, notes) },
@@ -107,8 +118,8 @@ fun LearnScreen(
         return
     }
 
-    // Level 3a: Topic Detail Page with all subtopics & checkboxes
-    if (activeTopic != null) {
+    // Level 3a: Topic Detail Page with all subtopics, bookmarks & checkboxes
+    if (activeSection == LearnWorkspaceSection.LEARN && activeTopic != null) {
         BackHandler(onBack = onCloseTopic)
         TopicDetailPage(
             topic = activeTopic,
@@ -118,6 +129,7 @@ fun LearnScreen(
             onToggleTopicWeak = { onToggleTopicWeak(activeTopic.id, !activeTopic.isWeak) },
             onToggleTopicRevision = { onToggleTopicRevision(activeTopic.id, !activeTopic.needsRevision) },
             onToggleSubtopicCompleted = onToggleSubtopicCompleted,
+            onToggleSubtopicBookmark = onToggleSubtopicBookmark,
             onOpenSubtopic = onSelectSubtopic,
             onPracticeSubject = { onPracticeSubject(activeTopic.subject) },
             modifier = modifier
@@ -126,7 +138,7 @@ fun LearnScreen(
     }
 
     // Level 2: Selected Subject -> Full Topic List with checkboxes
-    if (selectedSubject != null) {
+    if (activeSection == LearnWorkspaceSection.LEARN && selectedSubject != null) {
         BackHandler { onSelectSubject(null) }
         SubjectTopicsPage(
             subjectName = selectedSubject,
@@ -139,7 +151,132 @@ fun LearnScreen(
         return
     }
 
-    // Level 1: 4 Main Subjects Overview + Global Subtopic Search
+    // Level 1: Workspace Hub with 4 dedicated sections (Learn · Formula Book · Notes · Revision)
+    Column(modifier = modifier.fillMaxSize()) {
+        LearnWorkspaceSwitcherBar(
+            activeSection = activeSection,
+            bookmarkedAndNotesCount = uiState.allSubtopics.count { it.isBookmarked || it.personalNotes.isNotBlank() },
+            revisionDueCount = uiState.allSubtopics.count { it.needsRevision || it.isWeak },
+            onSelectSection = onSelectSection
+        )
+        HorizontalDivider(thickness = 1.dp, color = BhelTheme.extendedColors.cardBorder)
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            when (activeSection) {
+                LearnWorkspaceSection.LEARN -> LearnSubjectsOverviewContent(
+                    uiState = uiState,
+                    onSelectSubject = onSelectSubject,
+                    onSelectTopic = onSelectTopic,
+                    onSelectSubtopic = onSelectSubtopic,
+                    onToggleSubtopicCompleted = onToggleSubtopicCompleted,
+                    onToggleSubtopicBookmark = onToggleSubtopicBookmark
+                )
+
+                LearnWorkspaceSection.FORMULA_BOOK -> FormulaBookSection(
+                    onOpenTopic = onSelectTopic
+                )
+
+                LearnWorkspaceSection.NOTES -> NotesAndBookmarksSection(
+                    uiState = uiState,
+                    onOpenSubtopic = onSelectSubtopic,
+                    onToggleBookmark = onToggleSubtopicBookmark,
+                    onSwitchToLearn = { onSelectSection(LearnWorkspaceSection.LEARN) }
+                )
+
+                LearnWorkspaceSection.REVISION -> RevisionHubSection(
+                    uiState = uiState,
+                    onOpenSubtopic = onSelectSubtopic,
+                    onMarkSubtopicRevised = { sub ->
+                        if (sub.needsRevision) {
+                            onToggleSubtopicRevisionDue(sub)
+                        }
+                        if (!sub.isCompleted) {
+                            onToggleSubtopicCompleted(sub)
+                        }
+                    },
+                    onPracticeSubject = onPracticeSubject
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LearnWorkspaceSwitcherBar(
+    activeSection: LearnWorkspaceSection,
+    bookmarkedAndNotesCount: Int,
+    revisionDueCount: Int,
+    onSelectSection: (LearnWorkspaceSection) -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(LearnWorkspaceSection.entries) { section ->
+                val selected = section == activeSection
+                val icon = when (section) {
+                    LearnWorkspaceSection.LEARN -> Icons.Filled.MenuBook
+                    LearnWorkspaceSection.FORMULA_BOOK -> Icons.Filled.Functions
+                    LearnWorkspaceSection.NOTES -> Icons.Filled.EditNote
+                    LearnWorkspaceSection.REVISION -> Icons.Filled.Flag
+                }
+                val badgeSuffix = when (section) {
+                    LearnWorkspaceSection.NOTES -> if (bookmarkedAndNotesCount > 0) " ($bookmarkedAndNotesCount)" else ""
+                    LearnWorkspaceSection.REVISION -> if (revisionDueCount > 0) " ($revisionDueCount)" else ""
+                    else -> ""
+                }
+                Surface(
+                    onClick = { onSelectSection(section) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (selected) ext.tealSurface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) ext.tealAccent else ext.cardBorder
+                    ),
+                    modifier = Modifier.testTag("learn_workspace_${section.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "${section.label}$badgeSuffix",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) ext.onTealSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LearnSubjectsOverviewContent(
+    uiState: BhelUiState,
+    onSelectSubject: (String?) -> Unit,
+    onSelectTopic: (String) -> Unit,
+    onSelectSubtopic: (String) -> Unit,
+    onToggleSubtopicCompleted: (SyllabusSubtopicEntity) -> Unit,
+    onToggleSubtopicBookmark: (SyllabusSubtopicEntity) -> Unit
+) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("All") }
 
@@ -152,6 +289,7 @@ fun LearnScreen(
                     "Completed" -> sub.status == SyllabusStatus.COMPLETED
                     "Pending" -> sub.status == SyllabusStatus.PENDING
                     "Revision Due" -> sub.status == SyllabusStatus.REVISION_DUE
+                    "Bookmarked" -> sub.isBookmarked
                     else -> true
                 }
                 val matchesQuery = searchQuery.isBlank() ||
@@ -162,92 +300,89 @@ fun LearnScreen(
         }
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .widthIn(max = 680.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "overall_syllabus_banner") {
-                SyllabusOverviewCard(uiState = uiState)
-            }
+        item(key = "overall_syllabus_banner") {
+            SyllabusOverviewCard(uiState = uiState)
+        }
 
-            item(key = "learn_search_field") {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search any topic or subtopic (e.g., 8085, Traction, Venn)…") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("learn_search_input")
+        item(key = "learn_search_field") {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search any lesson or subtopic (e.g., 8085, Traction, Venn)…") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("learn_search_input")
+            )
+        }
+
+        item(key = "status_filter_row") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("All", "Pending", "Completed", "Revision Due", "Bookmarked")) { filter ->
+                    FilterChip(
+                        selected = statusFilter == filter,
+                        onClick = { statusFilter = filter },
+                        label = { Text(filter) },
+                        modifier = Modifier.testTag("learn_status_${filter.lowercase().replace(" ", "_")}")
+                    )
+                }
+            }
+        }
+
+        if (searchQuery.isNotBlank() || statusFilter != "All") {
+            item(key = "filtered_subtopics_header") {
+                SectionHeader(
+                    title = "Matching Lessons",
+                    subtitle = "${matchingSubtopics.size} syllabus items found · Tap to open beginner lesson"
                 )
             }
 
-            item(key = "status_filter_row") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("All", "Pending", "Completed", "Revision Due")) { filter ->
-                        FilterChip(
-                            selected = statusFilter == filter,
-                            onClick = { statusFilter = filter },
-                            label = { Text(filter) },
-                            modifier = Modifier.testTag("learn_status_${filter.lowercase().replace(" ", "_")}")
-                        )
+            items(matchingSubtopics, key = { "search_${it.id}" }) { sub ->
+                val parentTopic = uiState.syllabusTopics.firstOrNull { it.id == sub.topicId }
+                SubtopicChecklistRow(
+                    subtopic = sub,
+                    subtitle = "${sub.subject} · ${parentTopic?.title.orEmpty()}",
+                    onToggleChecked = { onToggleSubtopicCompleted(sub) },
+                    onToggleBookmark = { onToggleSubtopicBookmark(sub) },
+                    onClickRow = {
+                        onSelectTopic(sub.topicId)
+                        onSelectSubtopic(sub.id)
                     }
-                }
+                )
+            }
+        } else {
+            item(key = "four_subjects_header") {
+                SectionHeader(
+                    title = "BHEL ST 2027 Official Syllabus",
+                    subtitle = "4 main subjects · Tap a subject to learn from basics with diagrams & solved examples"
+                )
             }
 
-            if (searchQuery.isNotBlank() || statusFilter != "All") {
-                item(key = "filtered_subtopics_header") {
-                    SectionHeader(
-                        title = "Matching Subtopics",
-                        subtitle = "${matchingSubtopics.size} syllabus items found · Tap checkbox or open page"
-                    )
-                }
-
-                items(matchingSubtopics, key = { "search_${it.id}" }) { sub ->
-                    val parentTopic = uiState.syllabusTopics.firstOrNull { it.id == sub.topicId }
-                    SubtopicChecklistRow(
-                        subtopic = sub,
-                        subtitle = "${sub.subject} · ${parentTopic?.title.orEmpty()}",
-                        onToggleChecked = { onToggleSubtopicCompleted(sub) },
-                        onClickRow = {
-                            onSelectTopic(sub.topicId)
-                            onSelectSubtopic(sub.id)
-                        }
-                    )
-                }
-            } else {
-                item(key = "four_subjects_header") {
-                    SectionHeader(
-                        title = "BHEL ST 2027 Official Syllabus",
-                        subtitle = "4 main subjects · Tap a subject to inspect every topic & subtopic"
-                    )
-                }
-
-                items(uiState.subjectSummaries, key = { it.subject }) { summary ->
-                    MainSubjectCard(
-                        summary = summary,
-                        onClick = { onSelectSubject(summary.subject) }
-                    )
-                }
+            items(uiState.subjectSummaries, key = { it.subject }) { summary ->
+                MainSubjectCard(
+                    summary = summary,
+                    onClick = { onSelectSubject(summary.subject) }
+                )
             }
-
-            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
+
+        item { Spacer(modifier = Modifier.height(12.dp)) }
     }
 }
 
 @Composable
 private fun SyllabusOverviewCard(uiState: BhelUiState) {
     val ext = BhelTheme.extendedColors
+    val bookmarkedCount = uiState.allSubtopics.count { it.isBookmarked }
     BhelCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -262,7 +397,7 @@ private fun SyllabusOverviewCard(uiState: BhelUiState) {
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "${uiState.syllabusTopics.size} topics · ${uiState.totalSubtopicsCount} preserved subtopics",
+                    text = "${uiState.syllabusTopics.size} topics · ${uiState.totalSubtopicsCount} beginner lessons",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -282,28 +417,41 @@ private fun SyllabusOverviewCard(uiState: BhelUiState) {
             activeColor = ext.tealAccent
         )
         Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MetricPillBadge(
-                label = "${uiState.completedSubtopicsCount} Completed",
-                containerColor = ext.successSurface,
-                contentColor = ext.success,
-                icon = Icons.Filled.CheckCircle
-            )
-            MetricPillBadge(
-                label = "${uiState.pendingSubtopicsCount} Pending",
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                icon = Icons.Filled.Schedule
-            )
-            MetricPillBadge(
-                label = "${uiState.revisionDueSubtopicsCount} Rev. Due",
-                containerColor = ext.warningSurface,
-                contentColor = ext.warning,
-                icon = Icons.Filled.Flag
-            )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                MetricPillBadge(
+                    label = "${uiState.completedSubtopicsCount} Completed",
+                    containerColor = ext.successSurface,
+                    contentColor = ext.success,
+                    icon = Icons.Filled.CheckCircle
+                )
+            }
+            item {
+                MetricPillBadge(
+                    label = "${uiState.pendingSubtopicsCount} Pending",
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    icon = Icons.Filled.Schedule
+                )
+            }
+            item {
+                MetricPillBadge(
+                    label = "${uiState.revisionDueSubtopicsCount} Rev. Due",
+                    containerColor = ext.warningSurface,
+                    contentColor = ext.warning,
+                    icon = Icons.Filled.Flag
+                )
+            }
+            if (bookmarkedCount > 0) {
+                item {
+                    MetricPillBadge(
+                        label = "$bookmarkedCount Saved",
+                        containerColor = ext.tealSurface,
+                        contentColor = ext.onTealSurface,
+                        icon = Icons.Filled.Bookmark
+                    )
+                }
+            }
         }
     }
 }
@@ -578,7 +726,7 @@ private fun SubjectTopicsPage(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "$doneSubs / ${subs.size} subtopics completed" +
+                                text = "$doneSubs / ${subs.size} lessons completed" +
                                     if (revDueSubs > 0) " · $revDueSubs revision due" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant

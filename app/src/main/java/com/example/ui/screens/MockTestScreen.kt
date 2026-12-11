@@ -21,21 +21,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,25 +58,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.exam.ExamScoringEngine
 import com.example.data.model.MockTestBlueprint
+import com.example.data.model.MockTestCategory
 import com.example.data.model.MockTestResultEntity
 import com.example.ui.ActiveMockSession
 import com.example.ui.BhelPrepViewModel
 import com.example.ui.BhelUiState
 import com.example.ui.components.BhelCard
-import com.example.ui.components.CircularProgressRing
 import com.example.ui.components.MetricPillBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.BhelTheme
 import com.example.ui.theme.MonoFontFamily
 import java.util.Locale
 
+private enum class MockHubFilter(val label: String, val category: MockTestCategory?) {
+    ALL("All Tests", null),
+    FULL_MOCK("Full 150Q Mock", MockTestCategory.FULL_MOCK),
+    MIXED("Mixed Subject", MockTestCategory.MIXED_TEST),
+    TOPIC("Topic-Wise", MockTestCategory.TOPIC_TEST)
+}
+
 @Composable
 fun MockTestScreen(
     uiState: BhelUiState,
     activeMock: ActiveMockSession?,
+    reviewingSavedMock: MockTestResultEntity?,
     onStartMock: (MockTestBlueprint) -> Unit,
     onSelectAnswer: (String, Int) -> Unit,
     onClearAnswer: (String) -> Unit,
@@ -79,14 +94,29 @@ fun MockTestScreen(
     onJumpToQuestion: (Int) -> Unit,
     onSubmitMock: () -> Unit,
     onExitMock: () -> Unit,
+    onOpenSavedReview: (MockTestResultEntity) -> Unit,
+    onCloseSavedReview: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // 1. Active or freshly-submitted mock test session
     if (activeMock != null) {
         if (activeMock.isSubmitted && activeMock.lastResult != null) {
             BackHandler(onBack = onExitMock)
-            MockResultSummaryView(
-                session = activeMock,
+            val report = activeMock.scoreReport ?: remember(activeMock.lastResult) {
+                ExamScoringEngine.evaluate(
+                    questions = activeMock.questions,
+                    answers = activeMock.answers,
+                    positiveMark = activeMock.blueprint.positiveMark,
+                    negativeMark = activeMock.blueprint.negativeMark
+                )
+            }
+            MockResultAndReviewView(
                 result = activeMock.lastResult,
+                questions = activeMock.questions,
+                answers = activeMock.answers,
+                markedForReview = activeMock.markedForReview,
+                scoreReport = report,
+                isSavedHistoryReview = false,
                 onDone = onExitMock,
                 onRetake = { onStartMock(activeMock.blueprint) },
                 modifier = modifier
@@ -106,7 +136,58 @@ fun MockTestScreen(
         return
     }
 
+    // 2. Saved test review reopened from history
+    if (reviewingSavedMock != null) {
+        BackHandler(onBack = onCloseSavedReview)
+        val questionLookup = remember(uiState.allQuestions) {
+            uiState.allQuestions.associateBy { it.id }
+        }
+        val restoredQuestions = remember(reviewingSavedMock.id, questionLookup) {
+            ExamScoringEngine.deserializeIdList(reviewingSavedMock.questionIdsSerialized)
+                .mapNotNull { questionLookup[it] }
+        }
+        val restoredAnswers = remember(reviewingSavedMock.id) {
+            ExamScoringEngine.deserializeAnswers(reviewingSavedMock.answersSerialized)
+        }
+        val restoredMarked = remember(reviewingSavedMock.id) {
+            ExamScoringEngine.deserializeIdList(reviewingSavedMock.markedForReviewSerialized).toSet()
+        }
+        val restoredReport = remember(reviewingSavedMock.id, restoredQuestions, restoredAnswers) {
+            ExamScoringEngine.evaluate(
+                questions = restoredQuestions,
+                answers = restoredAnswers
+            )
+        }
+        val matchingBlueprint = remember(reviewingSavedMock.testId, uiState.mockBlueprints) {
+            uiState.mockBlueprints.firstOrNull { it.id == reviewingSavedMock.testId }
+        }
+        MockResultAndReviewView(
+            result = reviewingSavedMock,
+            questions = restoredQuestions,
+            answers = restoredAnswers,
+            markedForReview = restoredMarked,
+            scoreReport = restoredReport,
+            isSavedHistoryReview = true,
+            onDone = onCloseSavedReview,
+            onRetake = matchingBlueprint?.let { bp ->
+                {
+                    onCloseSavedReview()
+                    onStartMock(bp)
+                }
+            },
+            modifier = modifier
+        )
+        return
+    }
+
+    // 3. Mock Test Hub
     val ext = BhelTheme.extendedColors
+    var selectedFilter by remember { mutableStateOf(MockHubFilter.ALL) }
+    val filteredBlueprints = remember(uiState.mockBlueprints, selectedFilter) {
+        val cat = selectedFilter.category
+        if (cat == null) uiState.mockBlueprints else uiState.mockBlueprints.filter { it.category == cat }
+    }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -121,29 +202,52 @@ fun MockTestScreen(
             item(key = "mock_banner") {
                 BhelCard(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                    borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "BHEL ST CBT Exam Simulator",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                    Text(
+                        text = "BHEL ST 2027 CBT Exam Engine",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "150 Questions · 120 Minutes · +1.0 Correct · -0.25 Incorrect · 0 Unanswered · Answers locked until submission.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            MetricPillBadge(
+                                label = "Electrical: 100",
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Official pattern: +1.0 correct · -0.25 negative marking · Real countdown timer & question palette.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        }
+                        item {
+                            MetricPillBadge(
+                                label = "Reasoning: 20",
+                                containerColor = ext.tealSurface,
+                                contentColor = ext.onTealSurface
+                            )
+                        }
+                        item {
+                            MetricPillBadge(
+                                label = "GK: 10",
+                                containerColor = ext.tealSurface,
+                                contentColor = ext.onTealSurface
+                            )
+                        }
+                        item {
+                            MetricPillBadge(
+                                label = "English: 20",
+                                containerColor = ext.tealSurface,
+                                contentColor = ext.onTealSurface
                             )
                         }
                     }
                     if (uiState.todayLatestTest != null) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         val latest = uiState.todayLatestTest
                         MetricPillBadge(
                             label = String.format(
@@ -161,14 +265,37 @@ fun MockTestScreen(
                 }
             }
 
+            item(key = "mock_category_filters") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(MockHubFilter.entries) { filter ->
+                        val count = if (filter.category == null) {
+                            uiState.mockBlueprints.size
+                        } else {
+                            uiState.mockBlueprints.count { it.category == filter.category }
+                        }
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                            label = { Text("${filter.label} ($count)") },
+                            modifier = Modifier.testTag("mock_filter_${filter.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
             item(key = "mock_list_header") {
                 SectionHeader(
-                    title = "Available Mock Tests",
-                    subtitle = "Scores automatically update Today's Test Score & Weak Topics"
+                    title = when (selectedFilter) {
+                        MockHubFilter.ALL -> "Full Mock, Mixed & Topic-Wise Tests"
+                        MockHubFilter.FULL_MOCK -> "Full-Length 150-Question BHEL Mock"
+                        MockHubFilter.MIXED -> "Mixed Subject Practice Tests"
+                        MockHubFilter.TOPIC -> "Topic-Wise Timed Tests"
+                    },
+                    subtitle = "Original exam-style practice tests · All submissions saved for review"
                 )
             }
 
-            items(uiState.mockBlueprints, key = { it.id }) { blueprint ->
+            items(filteredBlueprints, key = { it.id }) { blueprint ->
                 MockBlueprintCard(
                     blueprint = blueprint,
                     onStart = { onStartMock(blueprint) }
@@ -177,8 +304,12 @@ fun MockTestScreen(
 
             item(key = "history_header") {
                 SectionHeader(
-                    title = "Recent Test History",
-                    subtitle = if (uiState.mockResults.isEmpty()) "No completed tests yet" else "${uiState.mockResults.size} completed sessions stored locally"
+                    title = "Saved Test History",
+                    subtitle = if (uiState.mockResults.isEmpty()) {
+                        "Submitted tests are saved here for full answer review"
+                    } else {
+                        "${uiState.mockResults.size} saved test${if (uiState.mockResults.size == 1) "" else "s"} · Tap any result to review answers"
+                    }
                 )
             }
 
@@ -197,11 +328,11 @@ fun MockTestScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Ready for your first timed test?",
+                                    text = "No submitted tests yet",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "Start the 12-minute Daily Technical Sprint to benchmark your readiness.",
+                                    text = "Attempt a Topic-Wise, Mixed, or Full 150-Question BHEL Mock to track score, negative marks, and solutions.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -210,8 +341,11 @@ fun MockTestScreen(
                     }
                 }
             } else {
-                items(uiState.mockResults.take(8), key = { "res_${it.id}" }) { res ->
-                    MockHistoryRowCard(result = res)
+                items(uiState.mockResults, key = { "res_${it.id}" }) { res ->
+                    MockHistoryRowCard(
+                        result = res,
+                        onOpenReview = { onOpenSavedReview(res) }
+                    )
                 }
             }
 
@@ -226,26 +360,44 @@ private fun MockBlueprintCard(
     onStart: () -> Unit
 ) {
     val ext = BhelTheme.extendedColors
-    BhelCard {
+    val isFullMock = blueprint.category == MockTestCategory.FULL_MOCK
+    val categoryLabel = when (blueprint.category) {
+        MockTestCategory.FULL_MOCK -> "FULL BHEL PATTERN"
+        MockTestCategory.MIXED_TEST -> "MIXED SUBJECT"
+        MockTestCategory.TOPIC_TEST -> "TOPIC-WISE"
+    }
+
+    BhelCard(
+        borderColor = if (isFullMock) ext.tealAccent else ext.cardBorder
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = blueprint.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = blueprint.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            MetricPillBadge(
+                label = categoryLabel,
+                containerColor = if (isFullMock) ext.tealAccent else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (isFullMock) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Text(
+                text = "+1 / -0.25 / 0",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.warning
+            )
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = blueprint.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = blueprint.subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Spacer(modifier = Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -264,7 +416,7 @@ private fun MockBlueprintCard(
                 icon = Icons.Filled.Timer
             )
             MetricPillBadge(
-                label = "+1 / -0.25",
+                label = "Max ${blueprint.questionCount} Marks",
                 containerColor = ext.warningSurface,
                 contentColor = ext.warning
             )
@@ -272,7 +424,9 @@ private fun MockBlueprintCard(
         Spacer(modifier = Modifier.height(14.dp))
         Button(
             onClick = onStart,
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isFullMock) ext.tealAccent else MaterialTheme.colorScheme.primary
+            ),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -281,46 +435,100 @@ private fun MockBlueprintCard(
         ) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Start Timed Exam")
+            Text(if (isFullMock) "Start 150-Question Mock (120 min)" else "Start Timed Exam")
         }
     }
 }
 
 @Composable
-private fun MockHistoryRowCard(result: MockTestResultEntity) {
+private fun MockHistoryRowCard(
+    result: MockTestResultEntity,
+    onOpenReview: () -> Unit
+) {
     val ext = BhelTheme.extendedColors
-    BhelCard {
+    val negMarks = if (result.negativeMarksDeducted > 0f || result.wrongCount == 0) {
+        result.negativeMarksDeducted
+    } else {
+        result.wrongCount * 0.25f
+    }
+
+    BhelCard(
+        modifier = Modifier
+            .clickable(onClick = onOpenReview)
+            .testTag("saved_mock_card_${result.id}")
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = result.testTitle,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${result.dayKey} · ${result.correctCount}✓  ${result.wrongCount}✗  ${result.unattemptedCount} skipped",
+                    text = String.format(
+                        Locale.US,
+                        "%s · %d✓  %d✗ (-%.2f)  %d skipped",
+                        result.dayKey,
+                        result.correctCount,
+                        result.wrongCount,
+                        negMarks,
+                        result.unattemptedCount
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            Spacer(modifier = Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     text = String.format(Locale.US, "%.2f / %.0f", result.netScore, result.maxScore),
                     fontFamily = MonoFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
-                    color = ext.tealAccent
+                    color = if (result.netScore < 0f) ext.danger else ext.tealAccent
                 )
                 Text(
-                    text = "${result.accuracyPercent}% accuracy",
+                    text = "${result.accuracyPercent}% acc",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = buildString {
+                    append("Time: ${BhelPrepViewModel.formatExamClock(result.durationSeconds)}")
+                    if (result.autoSubmitted) append(" · Auto-submitted")
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(
+                onClick = onOpenReview,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .height(40.dp)
+                    .testTag("review_saved_mock_${result.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Visibility,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Review Answers", style = MaterialTheme.typography.labelMedium)
             }
         }
     }
@@ -340,13 +548,33 @@ private fun ActiveMockExamView(
     val ext = BhelTheme.extendedColors
     var showSubmitDialog by remember { mutableStateOf(false) }
     var showExitDialog by remember { mutableStateOf(false) }
+    var showFullPalette by remember { mutableStateOf(false) }
 
     BackHandler { showExitDialog = true }
 
     val question = session.questions.getOrNull(session.currentIndex) ?: return
     val pickedOption = session.answers[question.id]
     val isMarked = question.id in session.markedForReview
-    val isLowTime = session.remainingSeconds <= 120
+    val isLowTime = session.remainingSeconds <= 300
+
+    val paletteListState = rememberLazyListState()
+    LaunchedEffect(session.currentIndex) {
+        paletteListState.animateScrollToItem(
+            index = (session.currentIndex - 2).coerceAtLeast(0)
+        )
+    }
+
+    val sectionStarts = remember(session.questions) {
+        val list = mutableListOf<Pair<String, Int>>()
+        var lastSubject: String? = null
+        session.questions.forEachIndexed { idx, q ->
+            if (q.subject != lastSubject) {
+                list.add(q.subject to idx)
+                lastSubject = q.subject
+            }
+        }
+        list
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -357,7 +585,7 @@ private fun ActiveMockExamView(
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "exam_header") {
                 BhelCard(
@@ -371,38 +599,81 @@ private fun ActiveMockExamView(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = session.blueprint.title,
-                                style = MaterialTheme.typography.titleSmall
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Answered ${session.answers.size}/${session.questions.size}",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "Ans ${session.answers.size}/${session.questions.size} · Review ${session.markedForReview.size} · Answers hidden",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        MetricPillBadge(
+                            label = BhelPrepViewModel.formatExamClock(session.remainingSeconds),
+                            containerColor = if (isLowTime) ext.danger else ext.tealSurface,
+                            contentColor = if (isLowTime) Color.White else ext.onTealSurface,
+                            icon = Icons.Filled.Timer
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showFullPalette = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("mock_open_palette_button")
                         ) {
-                            MetricPillBadge(
-                                label = BhelPrepViewModel.formatDurationClock(session.remainingSeconds),
-                                containerColor = if (isLowTime) ext.danger else ext.tealSurface,
-                                contentColor = if (isLowTime) Color.White else ext.onTealSurface,
-                                icon = Icons.Filled.Timer
-                            )
-                            Button(
-                                onClick = { showSubmitDialog = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier.testTag("mock_submit_button")
-                            ) {
-                                Text("Submit", style = MaterialTheme.typography.labelMedium)
+                            Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Palette (${session.questions.size})", style = MaterialTheme.typography.labelMedium)
+                        }
+                        Button(
+                            onClick = { showSubmitDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("mock_submit_button")
+                        ) {
+                            Text("Submit Exam", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    // Multi-section quick jump bar (e.g. Electrical / Reasoning / GK / English)
+                    if (sectionStarts.size > 1) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(sectionStarts) { (subj, startIdx) ->
+                                val isCurrentSec = question.subject == subj
+                                FilterChip(
+                                    selected = isCurrentSec,
+                                    onClick = { onJumpToQuestion(startIdx) },
+                                    label = {
+                                        val secCount = session.questions.count { it.subject == subj }
+                                        Text("${shortSubjectLabel(subj)} ($secCount)")
+                                    },
+                                    modifier = Modifier.testTag("mock_section_jump_${shortSubjectLabel(subj).lowercase()}")
+                                )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LazyRow(
+                        state = paletteListState,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         itemsIndexed(session.questions) { idx, q ->
                             val answered = q.id in session.answers
                             val flagged = q.id in session.markedForReview
@@ -410,6 +681,7 @@ private fun ActiveMockExamView(
 
                             val pillBg = when {
                                 current -> MaterialTheme.colorScheme.primary
+                                answered && flagged -> ext.tealAccent
                                 flagged -> ext.warning
                                 answered -> ext.tealAccent
                                 else -> MaterialTheme.colorScheme.surfaceVariant
@@ -420,7 +692,7 @@ private fun ActiveMockExamView(
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(pillBg)
                                     .clickable { onJumpToQuestion(idx) }
@@ -434,6 +706,16 @@ private fun ActiveMockExamView(
                                     fontSize = 12.sp,
                                     color = pillFg
                                 )
+                                if (flagged && (answered || current)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(3.dp)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(ext.warning)
+                                    )
+                                }
                             }
                         }
                     }
@@ -452,11 +734,18 @@ private fun ActiveMockExamView(
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.tealAccent
                         )
-                        MetricPillBadge(
-                            label = question.subject,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MetricPillBadge(
+                                label = shortSubjectLabel(question.subject),
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            MetricPillBadge(
+                                label = "+1 / -0.25",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -469,6 +758,7 @@ private fun ActiveMockExamView(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
+                    // Strictly NO answer or explanation reveal during active mock test!
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         question.options.forEachIndexed { idx, opt ->
                             val isSelected = pickedOption == idx
@@ -559,10 +849,11 @@ private fun ActiveMockExamView(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .testTag("mock_prev_button")
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Prev")
+                        Text("Previous")
                     }
                     Button(
                         onClick = {
@@ -587,13 +878,30 @@ private fun ActiveMockExamView(
         }
     }
 
+    if (showFullPalette) {
+        FullQuestionPaletteDialog(
+            questions = session.questions,
+            currentIndex = session.currentIndex,
+            answers = session.answers,
+            markedForReview = session.markedForReview,
+            onSelectQuestion = onJumpToQuestion,
+            onRequestSubmit = { showSubmitDialog = true },
+            onDismiss = { showFullPalette = false }
+        )
+    }
+
     if (showSubmitDialog) {
         val unattempted = session.questions.size - session.answers.size
         AlertDialog(
             onDismissRequest = { showSubmitDialog = false },
             title = { Text("Submit Mock Test?") },
             text = {
-                Text("You answered ${session.answers.size} of ${session.questions.size} questions ($unattempted unattempted). Scoring uses +1.0 for correct and -0.25 for incorrect answers.")
+                Text(
+                    "Answered: ${session.answers.size} / ${session.questions.size}\n" +
+                        "Unanswered: $unattempted\n" +
+                        "Marked for Review: ${session.markedForReview.size}\n\n" +
+                        "Scoring: +1.0 correct, -0.25 incorrect, 0 unanswered. Full solutions will be unlocked after submission."
+                )
             },
             confirmButton = {
                 Button(
@@ -616,7 +924,7 @@ private fun ActiveMockExamView(
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
             title = { Text("Exit Exam Session?") },
-            text = { Text("If you exit without submitting, your current attempt will not be scored.") },
+            text = { Text("If you exit without submitting, your current attempt will not be scored or saved.") },
             confirmButton = {
                 Button(onClick = {
                     showExitDialog = false
@@ -627,175 +935,5 @@ private fun ActiveMockExamView(
                 TextButton(onClick = { showExitDialog = false }) { Text("Resume") }
             }
         )
-    }
-}
-
-@Composable
-private fun MockResultSummaryView(
-    session: ActiveMockSession,
-    result: MockTestResultEntity,
-    onDone: () -> Unit,
-    onRetake: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ext = BhelTheme.extendedColors
-    val scoreRatio = (result.netScore / result.maxScore.coerceAtLeast(1f)).coerceIn(0f, 1f)
-
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item(key = "scorecard") {
-                BhelCard {
-                    Text(
-                        text = "EXAM SCORECARD · SAVED TO DASHBOARD",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ext.tealAccent
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = result.testTitle,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(18.dp)
-                    ) {
-                        CircularProgressRing(
-                            progress = scoreRatio,
-                            size = 92.dp,
-                            strokeWidth = 9.dp,
-                            activeColor = ext.tealAccent,
-                            centerValue = String.format(Locale.US, "%.1f", result.netScore),
-                            centerCaption = "/ ${result.maxScore.toInt()}"
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Accuracy: ${result.accuracyPercent}%",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = ext.success
-                            )
-                            Text(
-                                text = "Correct: ${result.correctCount} (+${result.correctCount}.0)",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            Text(
-                                text = String.format(Locale.US, "Wrong: %d (-%.2f)", result.wrongCount, result.wrongCount * 0.25f),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ext.danger
-                            )
-                            Text(
-                                text = "Unattempted: ${result.unattemptedCount} · Time: ${BhelPrepViewModel.formatDurationClock(result.durationSeconds)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onRetake,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) { Text("Retake Test") }
-                        Button(
-                            onClick = onDone,
-                            colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("mock_result_done_button")
-                        ) { Text("Done") }
-                    }
-                }
-            }
-
-            item(key = "review_header") {
-                SectionHeader(
-                    title = "Detailed Solution Review",
-                    subtitle = "Wrong topics have been flagged in Weak Topics & Revision Due"
-                )
-            }
-
-            itemsIndexed(session.questions, key = { _, q -> "rev_${q.id}" }) { idx, q ->
-                val userChoice = session.answers[q.id]
-                val statusLabel = when {
-                    userChoice == null -> "Skipped"
-                    userChoice == q.correctIndex -> "Correct (+1.0)"
-                    else -> "Incorrect (-0.25)"
-                }
-                val statusColor = when {
-                    userChoice == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                    userChoice == q.correctIndex -> ext.success
-                    else -> ext.danger
-                }
-                val statusBg = when {
-                    userChoice == null -> MaterialTheme.colorScheme.surfaceVariant
-                    userChoice == q.correctIndex -> ext.successSurface
-                    else -> ext.dangerSurface
-                }
-
-                BhelCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Q${idx + 1} · ${q.subject}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        MetricPillBadge(
-                            label = statusLabel,
-                            containerColor = statusBg,
-                            contentColor = statusColor
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = q.question,
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Correct Answer: ${('A' + q.correctIndex)}. ${q.options[q.correctIndex]}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = ext.success
-                    )
-                    if (userChoice != null && userChoice != q.correctIndex) {
-                        Text(
-                            text = "Your Answer: ${('A' + userChoice)}. ${q.options[userChoice]}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.danger
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = q.explanation,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-        }
     }
 }
