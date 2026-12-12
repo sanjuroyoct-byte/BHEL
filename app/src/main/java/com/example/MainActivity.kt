@@ -68,30 +68,16 @@ private fun BhelRootApp() {
     val systemDark = isSystemInDarkTheme()
 
     if (!isFirebaseConfigured) {
-        var useLocalOfflineMode by remember { mutableStateOf(false) }
-        if (!useLocalOfflineMode) {
-            ApplyEdgeToEdgeBars(useDarkTheme = systemDark)
-            BhelPrepTheme(darkTheme = systemDark) {
-                AuthScreen(
-                    isOnline = isOnline,
-                    isAutoSigningIn = false,
-                    isFirebaseConfigured = false,
-                    onAuthSuccess = {},
-                    onContinueLocalOnly = { useLocalOfflineMode = true }
-                )
-            }
-        } else {
-            BhelAuthenticatedWorkspace(
-                userKey = "local_offline_student",
-                userId = "local_offline_student",
-                displayName = "BHEL Aspirant (Local)",
-                email = null,
-                photoUrl = null,
-                enableCloudSync = false,
-                systemDark = systemDark,
-                onSignOut = { useLocalOfflineMode = false }
-            )
-        }
+        BhelAuthenticatedWorkspace(
+            userKey = "local_offline_student",
+            userId = "local_offline_student",
+            displayName = "BHEL Aspirant (Local)",
+            email = null,
+            photoUrl = null,
+            enableCloudSync = false,
+            systemDark = systemDark,
+            onSignOut = {}
+        )
         return
     }
 
