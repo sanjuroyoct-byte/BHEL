@@ -9,7 +9,45 @@ import com.example.data.model.SyllabusTopicEntity
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+data class DailyAllocationBreakdown(
+    val totalStudyMinutes: Int,
+    val techConceptMinutes: Int,
+    val techPracticeMinutes: Int,
+    val nonTechMinutes: Int,
+    val revisionAndMistakeMinutes: Int,
+    val recommendedBreaksNote: String
+)
+
 object StudyPlannerEngine {
+
+    /**
+     * Exact BHEL ST Daily Time-Split (default 8h = 480m):
+     * - 50% (4h / 240m): Technical Concept Learning
+     * - 25% (2h / 120m): Technical Problem-Solving & MCQs
+     * - 12.5% (1h / 60m): Reasoning, English & General Knowledge
+     * - 12.5% (1h / 60m): Revision & Mistake Correction
+     * Proportionally scaled when the student edits daily hours.
+     */
+    fun computeDailyAllocation(dailyMinutes: Int = 480): DailyAllocationBreakdown {
+        val total = dailyMinutes.coerceIn(120, 720)
+        val techConcept = roundTo5((total * 0.50f).roundToInt())
+        val techPractice = roundTo5((total * 0.25f).roundToInt())
+        val nonTech = roundTo5((total * 0.125f).roundToInt())
+        val revision = (total - techConcept - techPractice - nonTech).coerceAtLeast(15)
+        val breaks = when {
+            total >= 450 -> "Take 10-min breaks every 90 mins + one 45-min midday break between Tech Concepts & Practice"
+            total >= 300 -> "Take 10-min breaks every 75 mins to preserve numerical accuracy"
+            else -> "Split into two focused blocks with a 10-min eye/formula recall break"
+        }
+        return DailyAllocationBreakdown(
+            totalStudyMinutes = total,
+            techConceptMinutes = techConcept,
+            techPracticeMinutes = techPractice,
+            nonTechMinutes = nonTech,
+            revisionAndMistakeMinutes = revision,
+            recommendedBreaksNote = breaks
+        )
+    }
 
     /**
      * Generates a complete beginner-friendly day-wise study timetable covering

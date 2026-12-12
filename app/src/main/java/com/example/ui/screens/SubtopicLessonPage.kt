@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,19 +26,26 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NoteAlt
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Rule
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material3.Button
@@ -68,9 +77,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.learning.ComparisonTable
 import com.example.data.learning.DiagramType
 import com.example.data.learning.LearningContentEngine
 import com.example.data.learning.LessonMcq
+import com.example.data.learning.NumericalTier
 import com.example.data.mastery.SubtopicMasterySnapshot
 import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
@@ -111,7 +122,16 @@ fun SubtopicDetailPage(
 
     var notesDraft by remember(subtopic.id) { mutableStateOf(subtopic.personalNotes) }
     var savedFeedback by remember(subtopic.id) { mutableStateOf(false) }
-    val selectedMcqAnswers = remember(subtopic.id) { mutableStateMapOf<String, Int>() }
+    val selectedConceptAnswers = remember(subtopic.id) { mutableStateMapOf<String, Int>() }
+    val selectedBhelAnswers = remember(subtopic.id) { mutableStateMapOf<String, Int>() }
+
+    // Prerequisite gate: if lesson has conceptTestMcqs, require >= 67% correct to unlock BHEL-level MCQs
+    val conceptQuestions = lesson.conceptTestMcqs
+    val conceptAnsweredAll = conceptQuestions.isNotEmpty() && conceptQuestions.all { selectedConceptAnswers.containsKey(it.id) }
+    val conceptCorrectCount = conceptQuestions.count { selectedConceptAnswers[it.id] == it.correctIndex }
+    val conceptPassThreshold = if (conceptQuestions.isEmpty()) 0 else ((conceptQuestions.size * 2) + 2) / 3
+    val isBhelTestUnlocked = conceptQuestions.isEmpty() || (conceptAnsweredAll && conceptCorrectCount >= conceptPassThreshold)
+    val bhelQuestions = lesson.bhelLevelMcqs.ifEmpty { lesson.practiceMcqs }
 
     LaunchedEffect(subtopic.personalNotes) {
         if (notesDraft != subtopic.personalNotes && !savedFeedback) {
@@ -181,6 +201,25 @@ fun SubtopicDetailPage(
             // Title & Progress / Bookmark Controls Card
             item(key = "subtopic_control_card") {
                 BhelCard {
+                    if (lesson.isGoldStandard) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MetricPillBadge(
+                                label = "15-PART GOLD STANDARD",
+                                containerColor = ext.tealSurface,
+                                contentColor = ext.onTealSurface,
+                                icon = Icons.Filled.Verified
+                            )
+                            MetricPillBadge(
+                                label = "BHEL 2025 CALIBRATED",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     Text(
                         text = subtopic.title,
                         style = MaterialTheme.typography.headlineSmall,
@@ -188,10 +227,39 @@ fun SubtopicDetailPage(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Beginner Refresher Lesson · Learn concepts step by step before attempting practice MCQs.",
+                        text = if (lesson.isGoldStandard) {
+                            "Complete 15-Part BHEL ST Engineering Lesson · Prerequisites → Derivations → 3-Tier Numericals → Gated Tests."
+                        } else {
+                            "Structured Diploma-to-BHEL Lesson · Learn concepts step by step before attempting practice MCQs."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    if (lesson.pyq2025References.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = "OBSERVED IN 11 APR 2025 SHIFT 1 BENCHMARK PAPER",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.tealAccent
+                                )
+                                lesson.pyq2025References.forEach { ref ->
+                                    Text(
+                                        text = "• $ref",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier
@@ -305,53 +373,76 @@ fun SubtopicDetailPage(
                 }
             }
 
-            // 1. Beginner-Friendly Explanation
-            item(key = "section_1_explanation") {
-                BhelCard {
-                    LessonSectionHeading(
-                        stepNumber = "01",
-                        title = "Beginner-Friendly Explanation",
-                        icon = Icons.Filled.School,
-                        accent = ext.tealAccent
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        lesson.beginnerExplanation.forEach { paragraph ->
-                            Text(
-                                text = paragraph,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+            // PART 1: Prerequisite Knowledge
+            if (lesson.prerequisites.isNotEmpty()) {
+                item(key = "part_01_prerequisites") {
+                    BhelCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f)
+                    ) {
+                        LessonSectionHeading(
+                            stepNumber = "01",
+                            title = "Prerequisite Knowledge",
+                            icon = Icons.Filled.FactCheck,
+                            accent = ext.tealAccent
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            lesson.prerequisites.forEach { pre ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("✓", color = ext.tealAccent, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = pre,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            // 2. Important Definitions
-            item(key = "section_2_definitions") {
+            // PART 2: Exact Engineering Definition & Key Terms
+            item(key = "part_02_definition") {
                 BhelCard {
                     LessonSectionHeading(
                         stepNumber = "02",
-                        title = "Important Definitions",
+                        title = "Exact Engineering Definition",
                         icon = Icons.Filled.MenuBook,
                         accent = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        lesson.definitions.forEachIndexed { idx, def ->
+                    if (lesson.exactDefinition.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = ext.tealSurface.copy(alpha = 0.50f),
+                            border = BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = lesson.exactDefinition,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        lesson.definitions.forEach { def ->
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                    .padding(12.dp)
+                                    .padding(10.dp)
                             ) {
                                 Text(
                                     text = def.term,
                                     style = MaterialTheme.typography.titleSmall,
                                     color = ext.tealAccent
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = def.meaning,
                                     style = MaterialTheme.typography.bodySmall,
@@ -363,9 +454,52 @@ fun SubtopicDetailPage(
                 }
             }
 
-            // 3. Electrical Diagram (where useful)
+            // PART 3: Physical Meaning & Working Principle
+            if (lesson.physicalMeaningAndPrinciple.isNotBlank()) {
+                item(key = "part_03_physical_meaning") {
+                    BhelCard {
+                        LessonSectionHeading(
+                            stepNumber = "03",
+                            title = "Physical Meaning & Working Principle",
+                            icon = Icons.Filled.Science,
+                            accent = ext.tealAccent
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = lesson.physicalMeaningAndPrinciple,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // PART 4: Detailed Concept Explanation
+            item(key = "part_04_detailed_explanation") {
+                val paragraphs = lesson.detailedExplanation.ifEmpty { lesson.beginnerExplanation }
+                BhelCard {
+                    LessonSectionHeading(
+                        stepNumber = "04",
+                        title = "Detailed Concept Explanation",
+                        icon = Icons.Filled.School,
+                        accent = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        paragraphs.forEach { paragraph ->
+                            Text(
+                                text = paragraph,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            // PART 5: Circuit Diagram / Labelled Illustration
             if (lesson.diagramType != DiagramType.NONE) {
-                item(key = "section_3_diagram") {
+                item(key = "part_05_diagram") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -373,14 +507,14 @@ fun SubtopicDetailPage(
                             modifier = Modifier.padding(horizontal = 4.dp)
                         ) {
                             Text(
-                                text = "03",
+                                text = "05",
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 color = ext.tealAccent
                             )
                             Text(
-                                text = "Visual Circuit / Concept Diagram",
+                                text = "Circuit Diagram & Labelled Illustration",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
@@ -393,14 +527,63 @@ fun SubtopicDetailPage(
                 }
             }
 
-            // 4. Formulae with Symbols and Units
-            item(key = "section_4_formulas") {
+            // PART 6: Important Equations & Derivations
+            if (lesson.equationsAndDerivations.isNotEmpty()) {
+                item(key = "part_06_derivations") {
+                    BhelCard {
+                        LessonSectionHeading(
+                            stepNumber = "06",
+                            title = "Important Equations & Derivations",
+                            icon = Icons.Filled.Functions,
+                            accent = ext.tealAccent
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            lesson.equationsAndDerivations.forEach { eq ->
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                    border = BorderStroke(1.dp, ext.cardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = eq.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        FormulaBlock(formula = eq.equation)
+                                        eq.derivationSteps.forEach { step ->
+                                            Text(
+                                                text = step,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        Text(
+                                            text = "SI Units: ${eq.symbolsAndUnits}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ext.tealAccent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PART 7: Meaning & SI Units of Every Symbol (Formula Reference)
+            item(key = "part_07_symbols_units") {
                 BhelCard {
                     LessonSectionHeading(
-                        stepNumber = "04",
-                        title = "Formulae with Symbols & Units",
+                        stepNumber = "07",
+                        title = "Symbols, Formulae & SI Units",
                         icon = Icons.Filled.Functions,
-                        accent = ext.tealAccent
+                        accent = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -413,7 +596,7 @@ fun SubtopicDetailPage(
                                 )
                                 FormulaBlock(formula = item.expression)
                                 Text(
-                                    text = "Symbols & Units: ${item.symbolsAndUnits}",
+                                    text = "Symbols & SI Units: ${item.symbolsAndUnits}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -423,18 +606,52 @@ fun SubtopicDetailPage(
                 }
             }
 
-            // 5. Step-by-Step Solved Numerical Problems
-            item(key = "section_5_numericals") {
+            // PART 8: Assumptions & Limitations
+            if (lesson.assumptionsAndLimitations.isNotEmpty()) {
+                item(key = "part_08_assumptions") {
+                    BhelCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                    ) {
+                        LessonSectionHeading(
+                            stepNumber = "08",
+                            title = "Assumptions & Limitations",
+                            icon = Icons.Filled.Rule,
+                            accent = ext.warning
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            lesson.assumptionsAndLimitations.forEach { item ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("•", color = ext.warning, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = item,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PART 9: Step-by-Step Solved Numerical Problems (Easy / Moderate / Difficult)
+            item(key = "part_09_numericals") {
                 BhelCard {
                     LessonSectionHeading(
-                        stepNumber = "05",
-                        title = "Step-by-Step Solved Problems",
+                        stepNumber = "09",
+                        title = "Solved Numericals (Easy → BHEL ST)",
                         icon = Icons.Filled.Calculate,
-                        accent = MaterialTheme.colorScheme.primary
+                        accent = ext.tealAccent
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         lesson.solvedNumericals.forEachIndexed { idx, num ->
+                            val tierColor = when (num.difficultyTier) {
+                                NumericalTier.EASY -> ext.success
+                                NumericalTier.MODERATE -> ext.warning
+                                NumericalTier.DIFFICULT -> ext.danger
+                            }
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -445,11 +662,36 @@ fun SubtopicDetailPage(
                                     modifier = Modifier.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "Example ${idx + 1}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = ext.tealAccent
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Problem ${idx + 1}",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = ext.tealAccent
+                                        )
+                                        MetricPillBadge(
+                                            label = num.difficultyTier.label,
+                                            containerColor = tierColor.copy(alpha = 0.14f),
+                                            contentColor = tierColor
+                                        )
+                                    }
+                                    if (num.methodHint.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = ext.tealSurface.copy(alpha = 0.55f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "Method First: ${num.methodHint}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                                color = ext.onTealSurface,
+                                                modifier = Modifier.padding(8.dp)
+                                            )
+                                        }
+                                    }
                                     Text(
                                         text = num.problem,
                                         style = MaterialTheme.typography.titleSmall,
@@ -462,24 +704,12 @@ fun SubtopicDetailPage(
                                     )
                                     FormulaBlock(formula = "Formula: ${num.formulaUsed}")
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        num.steps.forEachIndexed { sIdx, stepText ->
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.Top
-                                            ) {
-                                                Text(
-                                                    text = "Step ${sIdx + 1}:",
-                                                    fontFamily = MonoFontFamily,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    fontSize = 12.sp,
-                                                    color = ext.tealAccent
-                                                )
-                                                Text(
-                                                    text = stepText,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                            }
+                                        num.steps.forEach { stepText ->
+                                            Text(
+                                                text = stepText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
                                         }
                                     }
                                     Surface(
@@ -501,58 +731,69 @@ fun SubtopicDetailPage(
                 }
             }
 
-            // 6. Important Exam Points
-            item(key = "section_6_exam_points") {
-                BhelCard(
-                    containerColor = ext.tealSurface.copy(alpha = 0.45f),
-                    borderColor = ext.tealAccent.copy(alpha = 0.3f)
-                ) {
-                    LessonSectionHeading(
-                        stepNumber = "06",
-                        title = "Important Exam Points",
-                        icon = Icons.Filled.Star,
-                        accent = ext.tealAccent
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        lesson.examPoints.forEachIndexed { idx, point ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Text(
-                                    text = "0${idx + 1}",
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = ext.tealAccent
-                                )
-                                Text(
-                                    text = point,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+            // PART 10: Practical Engineering Applications
+            if (lesson.practicalApplications.isNotEmpty()) {
+                item(key = "part_10_applications") {
+                    BhelCard {
+                        LessonSectionHeading(
+                            stepNumber = "10",
+                            title = "Practical Engineering Applications",
+                            icon = Icons.Filled.Build,
+                            accent = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            lesson.practicalApplications.forEach { app ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("▸", color = ext.tealAccent, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = app,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 7. Common Mistakes
-            item(key = "section_7_common_mistakes") {
+            // PART 11: Important Comparisons & Differences
+            if (lesson.comparisons.isNotEmpty()) {
+                item(key = "part_11_comparisons") {
+                    BhelCard {
+                        LessonSectionHeading(
+                            stepNumber = "11",
+                            title = "Important Comparisons & Differences",
+                            icon = Icons.Filled.CompareArrows,
+                            accent = ext.tealAccent
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            lesson.comparisons.forEach { table ->
+                                ComparisonTableView(table = table)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // PART 12: BHEL Examination Facts & Common Traps
+            item(key = "part_12_bhel_traps") {
+                val traps = lesson.bhelFactsAndTraps.ifEmpty { lesson.examPoints + lesson.commonMistakes }
                 BhelCard(
-                    containerColor = ext.warningSurface.copy(alpha = 0.55f),
+                    containerColor = ext.warningSurface.copy(alpha = 0.50f),
                     borderColor = ext.warning.copy(alpha = 0.35f)
                 ) {
                     LessonSectionHeading(
-                        stepNumber = "07",
-                        title = "Common Mistakes to Avoid",
+                        stepNumber = "12",
+                        title = "BHEL Exam Facts & Common Traps",
                         icon = Icons.Filled.ErrorOutline,
                         accent = ext.warning
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        lesson.commonMistakes.forEach { mistake ->
+                        traps.forEach { trap ->
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.Top
@@ -566,7 +807,7 @@ fun SubtopicDetailPage(
                                         .size(16.dp)
                                 )
                                 Text(
-                                    text = mistake,
+                                    text = trap,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -576,94 +817,193 @@ fun SubtopicDetailPage(
                 }
             }
 
-            // 8. Exam-Style Practice MCQs (clearly labeled, never falsely claiming official BHEL PYQ)
-            item(key = "section_8_practice_mcqs") {
-                BhelCard {
+            // PART 13: Formula Revision Sheet + Personal Scratchpad
+            item(key = "part_13_formula_sheet") {
+                val sheetLines = lesson.formulaRevisionSheet.ifEmpty { lesson.shortRevisionNotes }
+                BhelCard(
+                    containerColor = ext.tealSurface.copy(alpha = 0.42f),
+                    borderColor = ext.tealAccent.copy(alpha = 0.30f)
+                ) {
                     LessonSectionHeading(
-                        stepNumber = "08",
-                        title = "Exam-Style Practice MCQs",
-                        icon = Icons.Filled.Quiz,
-                        accent = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = null,
-                                tint = ext.tealAccent,
-                                modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(16.dp)
-                            )
-                            Text(
-                                text = "Practice Questions (Exam-Style) — Created as study exercises to test your understanding. Not official BHEL previous-year papers or official BHEL study material.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        lesson.practiceMcqs.forEachIndexed { idx, mcq ->
-                            InlineLessonMcqCard(
-                                index = idx + 1,
-                                mcq = mcq,
-                                selectedIndex = selectedMcqAnswers[mcq.id],
-                                onSelectOption = { optIdx -> selectedMcqAnswers[mcq.id] = optIdx }
-                            )
-                            if (idx < lesson.practiceMcqs.lastIndex) {
-                                HorizontalDivider(color = ext.cardBorder)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 9. Short Revision Notes + Personal Scratchpad
-            item(key = "section_9_revision_notes") {
-                BhelCard {
-                    LessonSectionHeading(
-                        stepNumber = "09",
-                        title = "Short Revision Notes",
+                        stepNumber = "13",
+                        title = "Formula Revision Sheet",
                         icon = Icons.Filled.Lightbulb,
                         accent = ext.tealAccent
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        lesson.shortRevisionNotes.forEach { bullet ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top
+                        sheetLines.forEach { line ->
+                            FormulaBlock(formula = line)
+                        }
+                    }
+                }
+            }
+
+            // PART 14: Prerequisite-Gated Short Concept Test
+            if (conceptQuestions.isNotEmpty()) {
+                item(key = "part_14_concept_test") {
+                    BhelCard(
+                        borderColor = if (isBhelTestUnlocked) ext.success.copy(alpha = 0.5f) else ext.tealAccent.copy(alpha = 0.45f)
+                    ) {
+                        LessonSectionHeading(
+                            stepNumber = "14",
+                            title = "Short Concept Test (Prerequisite Gate)",
+                            icon = Icons.Filled.Star,
+                            accent = ext.tealAccent
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Pass at least $conceptPassThreshold/${conceptQuestions.size} foundation checks to confirm understanding and unlock the BHEL-level MCQ Test below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            conceptQuestions.forEachIndexed { idx, mcq ->
+                                InlineLessonMcqCard(
+                                    index = idx + 1,
+                                    mcq = mcq,
+                                    selectedIndex = selectedConceptAnswers[mcq.id],
+                                    onSelectOption = { optIdx -> selectedConceptAnswers[mcq.id] = optIdx },
+                                    onScheduleRevision = {
+                                        if (!subtopic.needsRevision) onToggleRevisionDue()
+                                    }
+                                )
+                                if (idx < conceptQuestions.lastIndex) {
+                                    HorizontalDivider(color = ext.cardBorder)
+                                }
+                            }
+                        }
+
+                        if (conceptAnsweredAll) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isBhelTestUnlocked) ext.successSurface else ext.dangerSurface,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "•",
-                                    fontFamily = MonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = ext.tealAccent
-                                )
-                                Text(
-                                    text = bullet,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isBhelTestUnlocked) {
+                                            "Gate Passed ($conceptCorrectCount/${conceptQuestions.size}) — BHEL-Level MCQ Test Unlocked!"
+                                        } else {
+                                            "Score $conceptCorrectCount/${conceptQuestions.size} — Revise Parts 02–09 & retry before advanced MCQs."
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (isBhelTestUnlocked) ext.success else ext.danger,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (!isBhelTestUnlocked) {
+                                        OutlinedButton(
+                                            onClick = { selectedConceptAnswers.clear() },
+                                            modifier = Modifier.testTag("retry_concept_gate_button")
+                                        ) {
+                                            Text("Retry")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                }
+            }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = ext.cardBorder)
-                    Spacer(modifier = Modifier.height(14.dp))
+            // PART 15: BHEL-Level Multi-Format MCQ Test (Unlocked after Concept Gate)
+            item(key = "part_15_bhel_mcqs") {
+                BhelCard {
+                    LessonSectionHeading(
+                        stepNumber = "15",
+                        title = "BHEL-Level MCQ Test & Remediation",
+                        icon = Icons.Filled.Quiz,
+                        accent = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
 
+                    if (!isBhelTestUnlocked) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Locked until concept gate passed",
+                                    tint = ext.warning,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Complete Part 14 (Short Concept Test) First",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = "BHEL exam mastery requires solid fundamentals first. Score $conceptPassThreshold/${conceptQuestions.size} above to unlock these multi-format L2–L4 questions.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Info,
+                                    contentDescription = null,
+                                    tint = ext.tealAccent,
+                                    modifier = Modifier
+                                        .padding(top = 1.dp)
+                                        .size(16.dp)
+                                )
+                                Text(
+                                    text = "Exam-Style Practice MCQs — Calibrated to the 2025 paper formats (Numerical, Multi-Statement, Match, Application). Official 2025 questions live exclusively in the Previous Paper tab.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            bhelQuestions.forEachIndexed { idx, mcq ->
+                                InlineLessonMcqCard(
+                                    index = idx + 1,
+                                    mcq = mcq,
+                                    selectedIndex = selectedBhelAnswers[mcq.id],
+                                    onSelectOption = { optIdx -> selectedBhelAnswers[mcq.id] = optIdx },
+                                    onScheduleRevision = {
+                                        if (!subtopic.needsRevision) onToggleRevisionDue()
+                                    }
+                                )
+                                if (idx < bhelQuestions.lastIndex) {
+                                    HorizontalDivider(color = ext.cardBorder)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Personal Notes Scratchpad
+            item(key = "section_personal_notes") {
+                BhelCard {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -767,6 +1107,62 @@ fun SubtopicDetailPage(
 }
 
 @Composable
+private fun ComparisonTableView(table: ComparisonTable) {
+    val ext = BhelTheme.extendedColors
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+        border = BorderStroke(1.dp, ext.cardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Text(
+                text = table.title,
+                style = MaterialTheme.typography.labelLarge,
+                color = ext.tealAccent,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ext.tealSurface.copy(alpha = 0.55f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Parameter", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(0.9f))
+                Text(table.headerA, style = MaterialTheme.typography.labelSmall, color = ext.tealAccent, modifier = Modifier.weight(1f))
+                Text(table.headerB, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            }
+            table.rows.forEachIndexed { idx, row ->
+                if (idx > 0) HorizontalDivider(color = ext.cardBorder)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = row.parameter,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(0.9f)
+                    )
+                    Text(
+                        text = row.itemA,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = row.itemB,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun LessonSectionHeading(
     stepNumber: String,
     title: String,
@@ -810,7 +1206,8 @@ private fun InlineLessonMcqCard(
     index: Int,
     mcq: LessonMcq,
     selectedIndex: Int?,
-    onSelectOption: (Int) -> Unit
+    onSelectOption: (Int) -> Unit,
+    onScheduleRevision: () -> Unit
 ) {
     val ext = BhelTheme.extendedColors
     val answered = selectedIndex != null
@@ -823,14 +1220,14 @@ private fun InlineLessonMcqCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Q$index",
+                text = "Q$index · ${mcq.difficultyLevel.shortLabel}",
                 fontFamily = MonoFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 color = ext.tealAccent
             )
             MetricPillBadge(
-                label = mcq.label,
+                label = mcq.format.label,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -913,18 +1310,46 @@ private fun InlineLessonMcqCard(
                 color = if (correct) ext.successSurface else ext.warningSurface,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(10.dp)) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
-                        text = if (correct) "Correct!" else "Review Concept — Correct Answer: Option ${letters.getOrElse(mcq.correctIndex) { "" }}",
+                        text = if (correct) "Correct!" else "Incorrect — Correct Answer: Option ${letters.getOrElse(mcq.correctIndex) { "" }}",
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (correct) ext.success else ext.warning
+                        color = if (correct) ext.success else ext.danger
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = mcq.explanation,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    if (!correct) {
+                        if (mcq.misunderstandingNote.isNotBlank()) {
+                            Text(
+                                text = "Exact Misunderstanding: ${mcq.misunderstandingNote}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        if (mcq.alternativeExplanation.isNotBlank()) {
+                            Text(
+                                text = "Think of it this way: ${mcq.alternativeExplanation}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onScheduleRevision,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("mcq_schedule_revision_${mcq.id}")
+                        ) {
+                            Icon(Icons.Filled.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Flag for Revision & Weak-Area Planner")
+                        }
+                    }
                 }
             }
         }

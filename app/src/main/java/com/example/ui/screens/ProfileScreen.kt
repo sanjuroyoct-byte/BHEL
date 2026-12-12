@@ -35,7 +35,9 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SettingsBrightness
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,6 +91,7 @@ fun ProfileScreen(
     onShiftExamDate: (Int) -> Unit,
     onSetExamPresetDays: (Int) -> Unit,
     onUpdateDailyTargetHours: (Int) -> Unit,
+    onUpdateExamConfiguration: (Int, Float, Float, Int) -> Unit = { _, _, _, _ -> },
     onResetAllProgress: () -> Unit,
     onOpenAnalytics: () -> Unit = {},
     onSyncNow: () -> Unit = {},
@@ -590,6 +593,138 @@ fun ProfileScreen(
                                     .testTag("daily_goal_${hrs}h")
                             )
                         }
+                    }
+                }
+            }
+
+            item(key = "exam_pattern_config_header") {
+                SectionHeader(
+                    title = "2027 Exam Pattern & Marking Rules",
+                    subtitle = "Configurable for Advt. 03/2026 or any updated BHEL notification"
+                )
+            }
+
+            item(key = "exam_pattern_config_card") {
+                val prefs = uiState.preferences
+                var durationDraft by remember(prefs.examDurationMinutes) { mutableStateOf(prefs.examDurationMinutes) }
+                var positiveDraft by remember(prefs.positiveMark) { mutableStateOf(prefs.positiveMark) }
+                var negativeDraft by remember(prefs.negativeMark) { mutableStateOf(prefs.negativeMark) }
+                var dailyQDraft by remember(prefs.dailyQuestionTarget) { mutableStateOf(prefs.dailyQuestionTarget) }
+
+                BhelCard {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Verified,
+                            contentDescription = null,
+                            tint = ext.tealAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = prefs.examNotificationLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Official Advt. 03/2026 baseline: 30 EE vacancies · Tentative CBT: 27 Jan 2027 · Qualifying: 40% UR / 30% Reserved · 1:3 DV shortlist. Customize duration & marking below if BHEL revises the pattern:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("CBT Duration (Full 150Q Mock)", style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(120, 150, 180).forEach { mins ->
+                            FilterChip(
+                                selected = durationDraft == mins,
+                                onClick = { durationDraft = mins },
+                                label = { Text("${mins}m") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("config_duration_${mins}")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Positive Mark per Correct Answer", style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(1.0f to "+1.0", 2.0f to "+2.0").forEach { (value, label) ->
+                            FilterChip(
+                                selected = positiveDraft == value,
+                                onClick = { positiveDraft = value },
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Negative Marking Penalty", style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(0.0f to "No Neg", 0.25f to "-0.25", 0.33f to "-0.33").forEach { (value, label) ->
+                            FilterChip(
+                                selected = kotlin.math.abs(negativeDraft - value) < 0.01f,
+                                onClick = { negativeDraft = value },
+                                label = { Text(label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Daily Practice Question Target", style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(20, 40, 60, 100).forEach { target ->
+                            FilterChip(
+                                selected = dailyQDraft == target,
+                                onClick = { dailyQDraft = target },
+                                label = { Text("${target}Q") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            onUpdateExamConfiguration(
+                                durationDraft,
+                                positiveDraft,
+                                negativeDraft,
+                                dailyQDraft
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("save_exam_configuration_button")
+                    ) {
+                        Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save 2027 Exam Settings")
                     }
                 }
             }

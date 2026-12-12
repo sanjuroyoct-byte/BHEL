@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.example.data.model.AiTeacherProgressEntity
 import com.example.data.model.AiWeakConceptEntity
+import com.example.data.model.CurrentAffairsEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
@@ -291,4 +292,22 @@ interface AiWeakConceptDao {
 
     @Query("DELETE FROM ai_weak_concepts")
     suspend fun clearAll()
+}
+
+@Dao
+interface CurrentAffairsDao {
+    @Query("SELECT * FROM current_affairs_notes ORDER BY updatedAtMillis DESC")
+    fun observeAll(): Flow<List<CurrentAffairsEntity>>
+
+    @Query("SELECT COUNT(*) FROM current_affairs_notes")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<CurrentAffairsEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: CurrentAffairsEntity)
+
+    @Query("DELETE FROM current_affairs_notes WHERE id = :id")
+    suspend fun deleteById(id: String)
 }

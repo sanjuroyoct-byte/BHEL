@@ -31,11 +31,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Timeline
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.AutoStories
@@ -124,6 +127,9 @@ fun DashboardScreen(
     onOpenAiTeacher: () -> Unit = {},
     onOpenAiTeacherAction: (String, Int) -> Unit = { _, _ -> onOpenAiTeacher() },
     onOpenLearningPathway: () -> Unit = onOpenLearnTab,
+    onOpenPreviousPaper: () -> Unit = {},
+    onOpenGoldModule1: () -> Unit = { onOpenTopicDetail("ee_01_basic_ee") },
+    onOpenPerformanceTab: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showAddBlockDialog by remember { mutableStateOf(false) }
@@ -149,6 +155,16 @@ fun DashboardScreen(
                     onContinueLearning = {
                         uiState.continueTopic?.let { onContinueLearning(it.id) } ?: onOpenLearnTab()
                     }
+                )
+            }
+
+            // 1a. 2025 Official Paper & Gold-Standard Module 1 Quick Command Cards
+            item(key = "bhel_2025_and_gold_module_row") {
+                Bhel2027CommandCards(
+                    uiState = uiState,
+                    onOpenPreviousPaper = onOpenPreviousPaper,
+                    onOpenGoldModule1 = onOpenGoldModule1,
+                    onOpenPerformanceTab = onOpenPerformanceTab
                 )
             }
 
@@ -236,6 +252,13 @@ fun DashboardScreen(
                             .testTag("kpi_todays_test_score_card")
                     )
                 }
+            }
+
+            item(key = "daily_allocation_and_targets") {
+                DailyAllocationAndTargetCard(
+                    uiState = uiState,
+                    onOpenPerformanceTab = onOpenPerformanceTab
+                )
             }
 
             // 3. Today's Personalised Study Plan (Day X of Timetable)
@@ -1055,6 +1078,238 @@ private fun AddStudyBlockDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun Bhel2027CommandCards(
+    uiState: BhelUiState,
+    onOpenPreviousPaper: () -> Unit,
+    onOpenGoldModule1: () -> Unit,
+    onOpenPerformanceTab: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    val paperSummary = uiState.official2025PaperSummary
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        BhelCard(
+            containerColor = ext.tealSurface.copy(alpha = 0.72f),
+            borderColor = ext.tealAccent.copy(alpha = 0.45f),
+            onClick = onOpenPreviousPaper,
+            modifier = Modifier.testTag("dashboard_official_2025_paper_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MetricPillBadge(
+                    label = "OFFICIAL BENCHMARK · 11 APR 2025",
+                    containerColor = ext.tealAccent,
+                    contentColor = Color.White,
+                    icon = Icons.Filled.Verified
+                )
+                Text(
+                    text = "${paperSummary.totalQuestions} Qs",
+                    fontFamily = MonoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = ext.onTealSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "2025 Shift 1 Paper Analyzer & Timed CBT",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "100 Technical (${paperSummary.technicalNumericalCount} numerical) · 20 Reasoning · 10 GK · 20 English — searchable by topic, formula, and common traps.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Open Paper & Analysis →",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ext.tealAccent
+                )
+                Text(
+                    text = "Acc: ${uiState.analytics.overallAccuracyPercent?.let { "$it%" } ?: "—"} · ${uiState.revisionDueSubtopicsCount} due",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onOpenPerformanceTab)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+        }
+
+        BhelCard(
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+            onClick = onOpenGoldModule1,
+            modifier = Modifier.testTag("dashboard_gold_module_1_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MetricPillBadge(
+                    label = "GOLD STANDARD MODULE 1",
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    icon = Icons.Filled.Star
+                )
+                Text(
+                    text = "9 Lessons · 15-Part",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Basic Electrical Engineering (Beginner → Exam)",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Derivations, circuit diagrams, 3-tier solved numericals, concept-gate tests, and BHEL-level MCQs for all 9 official subtopics.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun DailyAllocationAndTargetCard(
+    uiState: BhelUiState,
+    onOpenPerformanceTab: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    val alloc = uiState.dailyAllocation
+    val targetQ = uiState.preferences.dailyQuestionTarget.coerceAtLeast(1)
+    val qProgress = (uiState.todayQuestionsSolvedCount.toFloat() / targetQ.toFloat()).coerceIn(0f, 1f)
+
+    BhelCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Daily 4h / 2h / 1h / 1h Allocation",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${uiState.todayQuestionsSolvedCount}/$targetQ Qs today",
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = ext.tealAccent
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        LinearMeterBar(progress = qProgress, activeColor = ext.tealAccent, height = 6.dp)
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AllocationMiniPill(
+                title = "Tech Concepts",
+                value = formatMinutesShort(alloc.techConceptMinutes),
+                accent = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f)
+            )
+            AllocationMiniPill(
+                title = "Tech MCQs",
+                value = formatMinutesShort(alloc.techPracticeMinutes),
+                accent = ext.tealAccent,
+                modifier = Modifier.weight(1f)
+            )
+            AllocationMiniPill(
+                title = "Non-Tech",
+                value = formatMinutesShort(alloc.nonTechMinutes),
+                accent = ext.warning,
+                modifier = Modifier.weight(1f)
+            )
+            AllocationMiniPill(
+                title = "Revision",
+                value = formatMinutesShort(alloc.revisionAndMistakeMinutes),
+                accent = ext.success,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = alloc.recommendedBreaksNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Analytics →",
+                style = MaterialTheme.typography.labelMedium,
+                color = ext.tealAccent,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onOpenPerformanceTab)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AllocationMiniPill(
+    title: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = accent.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                fontFamily = MonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                color = accent,
+                maxLines = 1
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 @Composable

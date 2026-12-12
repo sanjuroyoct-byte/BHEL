@@ -419,6 +419,152 @@ private fun DrawScope.drawElectricalDiagram(
             drawCircle(amber, radius = r, center = Offset(w * 0.60f, cy), style = stroke)
         }
 
+        DiagramType.BATTERY_CHARGING -> {
+            // Left: DC Charger source -> Series R_ext -> Multi-cell Battery bank
+            val yTop = h * 0.24f
+            val yBot = h * 0.78f
+            drawCircle(amber, radius = 14.dp.toPx(), center = Offset(w * 0.14f, h * 0.51f), style = stroke)
+            drawLine(primary, Offset(w * 0.14f, h * 0.51f - 14.dp.toPx()), Offset(w * 0.14f, yTop), strokeWidth = stroke.width)
+            drawLine(primary, Offset(w * 0.14f, h * 0.51f + 14.dp.toPx()), Offset(w * 0.14f, yBot), strokeWidth = stroke.width)
+            drawLine(primary, Offset(w * 0.14f, yTop), Offset(w * 0.30f, yTop), strokeWidth = stroke.width)
+            drawResistorZigzag(Offset(w * 0.30f, yTop), Offset(w * 0.54f, yTop), teal, stroke.width)
+            drawLine(primary, Offset(w * 0.54f, yTop), Offset(w * 0.80f, yTop), strokeWidth = stroke.width)
+            drawLine(primary, Offset(w * 0.14f, yBot), Offset(w * 0.80f, yBot), strokeWidth = stroke.width)
+            // Multi-cell Lead-Acid bank on right
+            drawLine(primary, Offset(w * 0.80f, yTop), Offset(w * 0.80f, h * 0.36f), strokeWidth = stroke.width)
+            drawLine(primary, Offset(w * 0.80f, h * 0.66f), Offset(w * 0.80f, yBot), strokeWidth = stroke.width)
+            val cellYs = listOf(h * 0.38f, h * 0.48f, h * 0.58f)
+            cellYs.forEach { cy ->
+                drawLine(amber, Offset(w * 0.80f - 18f, cy), Offset(w * 0.80f + 18f, cy), strokeWidth = 3.dp.toPx())
+                drawLine(teal, Offset(w * 0.80f - 10f, cy + 7f), Offset(w * 0.80f + 10f, cy + 7f), strokeWidth = 2.dp.toPx())
+            }
+            // Charging arrow
+            drawLine(amber, Offset(w * 0.58f, yTop - 10f), Offset(w * 0.72f, yTop - 10f), strokeWidth = 2.dp.toPx())
+        }
+
+        DiagramType.CAPACITOR_TRANSIENT -> {
+            // Exponential Growth (1 - e^-t/tau) & Decay (e^-t/tau) curves with tau marker
+            val ox = w * 0.12f
+            val oy = h * 0.82f
+            val ex = w * 0.90f
+            val ty = h * 0.16f
+            val spanX = ex - ox
+            val spanY = oy - ty
+            drawLine(primary, Offset(ox, oy), Offset(ex, oy), strokeWidth = stroke.width)
+            drawLine(primary, Offset(ox, oy), Offset(ox, ty), strokeWidth = stroke.width)
+            drawLine(muted, Offset(ox, ty), Offset(ex, ty), strokeWidth = thin.width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f)))
+            val rise = Path()
+            val decay = Path()
+            val steps = 50
+            for (i in 0..steps) {
+                val u = (i.toFloat() / steps) * 5f // 0 to 5 tau
+                val px = ox + (u / 5f) * spanX
+                val expNeg = kotlin.math.exp(-u.toDouble()).toFloat()
+                val pyRise = oy - (1f - expNeg) * spanY
+                val pyDecay = oy - expNeg * spanY
+                if (i == 0) {
+                    rise.moveTo(px, pyRise)
+                    decay.moveTo(px, pyDecay)
+                } else {
+                    rise.lineTo(px, pyRise)
+                    decay.lineTo(px, pyDecay)
+                }
+            }
+            drawPath(rise, teal, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(decay, amber, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+            // 1 tau vertical guide (63.2% rise, 36.8% decay)
+            val tauX = ox + spanX * 0.20f
+            drawLine(muted, Offset(tauX, oy), Offset(tauX, ty), strokeWidth = thin.width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+            drawCircle(teal, radius = 4.5.dp.toPx(), center = Offset(tauX, oy - 0.632f * spanY))
+            drawCircle(amber, radius = 4.5.dp.toPx(), center = Offset(tauX, oy - 0.368f * spanY))
+        }
+
+        DiagramType.ELECTROMAGNETIC_FLUX -> {
+            // Iron C-Core with Air Gap on right limb + Exciting coil on left limb + dashed flux path
+            drawRoundRect(muted.copy(alpha = 0.22f), Offset(w * 0.22f, h * 0.14f), Size(w * 0.56f, h * 0.72f), CornerRadius(12f))
+            drawRoundRect(primary, Offset(w * 0.22f, h * 0.14f), Size(w * 0.56f, h * 0.72f), CornerRadius(12f), style = stroke)
+            drawRoundRect(Color.Transparent, Offset(w * 0.34f, h * 0.28f), Size(w * 0.32f, h * 0.44f), CornerRadius(6f))
+            drawRoundRect(primary, Offset(w * 0.34f, h * 0.28f), Size(w * 0.32f, h * 0.44f), CornerRadius(6f), style = thin)
+            // Air gap highlight on right limb
+            drawRect(amber.copy(alpha = 0.30f), Offset(w * 0.65f, h * 0.44f), Size(w * 0.14f, h * 0.12f))
+            drawLine(amber, Offset(w * 0.66f, h * 0.44f), Offset(w * 0.78f, h * 0.44f), strokeWidth = thin.width)
+            drawLine(amber, Offset(w * 0.66f, h * 0.56f), Offset(w * 0.78f, h * 0.56f), strokeWidth = thin.width)
+            // Dashed flux loop
+            drawRoundRect(amber, Offset(w * 0.28f, h * 0.21f), Size(w * 0.44f, h * 0.58f), CornerRadius(8f), style = dashed)
+            // Coil turns on left limb
+            for (i in 0..4) {
+                val cy = h * (0.26f + i * 0.12f)
+                drawLine(teal, Offset(w * 0.16f, cy), Offset(w * 0.36f, cy), strokeWidth = 3.dp.toPx())
+            }
+        }
+
+        DiagramType.THREE_PHASE_STAR_DELTA -> {
+            // Left: Star (Y) connection; Right: Delta (Δ) connection
+            val cy = h * 0.54f
+            val r = minOf(w, h) * 0.30f
+            val cStar = Offset(w * 0.26f, cy)
+            val sTop = Offset(cStar.x, cStar.y - r)
+            val sLeft = Offset(cStar.x - r * 0.866f, cStar.y + r * 0.5f)
+            val sRight = Offset(cStar.x + r * 0.866f, cStar.y + r * 0.5f)
+            drawLine(teal, cStar, sTop, strokeWidth = stroke.width)
+            drawLine(amber, cStar, sLeft, strokeWidth = stroke.width)
+            drawLine(primary, cStar, sRight, strokeWidth = stroke.width)
+            drawCircle(primary, radius = 4.dp.toPx(), center = cStar)
+            listOf(sTop, sLeft, sRight).forEach { drawCircle(teal, radius = 4.dp.toPx(), center = it) }
+
+            val cDel = Offset(w * 0.74f, cy)
+            val dTop = Offset(cDel.x, cDel.y - r)
+            val dLeft = Offset(cDel.x - r * 0.866f, cDel.y + r * 0.65f)
+            val dRight = Offset(cDel.x + r * 0.866f, cDel.y + r * 0.65f)
+            drawLine(teal, dTop, dRight, strokeWidth = stroke.width)
+            drawLine(amber, dRight, dLeft, strokeWidth = stroke.width)
+            drawLine(primary, dLeft, dTop, strokeWidth = stroke.width)
+            listOf(dTop, dLeft, dRight).forEach { drawCircle(amber, radius = 4.dp.toPx(), center = it) }
+        }
+
+        DiagramType.KELVIN_LAW_CURVE -> {
+            // Kelvin's Law: Annual Cost vs Conductor Area a (Straight line P2·a, Hyperbola P3/a, Total U-curve min at intersection)
+            val ox = w * 0.14f
+            val oy = h * 0.84f
+            val ex = w * 0.90f
+            val ty = h * 0.14f
+            val spanX = ex - ox
+            val spanY = oy - ty
+            drawLine(primary, Offset(ox, oy), Offset(ex, oy), strokeWidth = stroke.width)
+            drawLine(primary, Offset(ox, oy), Offset(ox, ty), strokeWidth = stroke.width)
+            // Straight line: Annual interest & depreciation cost = P2 * a
+            drawLine(amber, Offset(ox, oy), Offset(ex, oy - spanY * 0.68f), strokeWidth = 2.dp.toPx())
+            // Hyperbola: Annual energy loss cost = P3 / a, and Total Cost = P2*a + P3/a
+            val lossPath = Path()
+            val totalPath = Path()
+            val steps = 45
+            for (i in 4..steps) {
+                val frac = i.toFloat() / steps // 0.09 to 1.0
+                val px = ox + frac * spanX
+                val cFixed = frac * 0.68f
+                val cLoss = (0.14f / frac).coerceAtMost(0.95f)
+                val cTotal = (cFixed + cLoss).coerceAtMost(1.0f)
+                val pyLoss = oy - cLoss * spanY
+                val pyTotal = oy - cTotal * spanY
+                if (i == 4) {
+                    lossPath.moveTo(px, pyLoss)
+                    totalPath.moveTo(px, pyTotal)
+                } else {
+                    lossPath.lineTo(px, pyLoss)
+                    totalPath.lineTo(px, pyTotal)
+                }
+            }
+            drawPath(lossPath, muted, style = dashed)
+            drawPath(totalPath, teal, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+            // Economic optimum marker where P2*a = P3/a -> frac = sqrt(0.14/0.68) ≈ 0.454
+            val optX = ox + 0.454f * spanX
+            val optYCross = oy - 0.309f * spanY
+            val optYMin = oy - 0.618f * spanY
+            drawLine(amber, Offset(optX, oy), Offset(optX, optYMin), strokeWidth = thin.width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+            drawCircle(amber, radius = 4.5.dp.toPx(), center = Offset(optX, optYCross))
+            drawCircle(teal, radius = 5.dp.toPx(), center = Offset(optX, optYMin))
+        }
+
         DiagramType.NONE -> Unit
     }
 }

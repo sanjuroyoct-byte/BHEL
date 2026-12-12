@@ -4,11 +4,13 @@
     <string name="nav_home">Home</string>
     <string name="nav_learn">Learn</string>
     <string name="nav_practice">Practice</string>
-    <string name="nav_mock_test">Mock Test</string>
+    <string name="nav_mock_test">Mock Tests</string>
+    <string name="nav_performance">Performance</string>
     <string name="nav_profile">Profile</string>
     <string name="action_continue_learning">Continue Learning</string>
     <string name="cd_toggle_theme">Toggle light or dark theme</string>
     <string name="cd_hero_banner">Electrical engineering blueprint background</string>
     <string name="nav_ai_teacher">My Personal AI Teacher</string>
     <string name="cd_open_ai_teacher">Open My Personal AI Teacher</string>
+    <string name="cd_open_profile">Open Profile and 2027 Exam Settings</string>
 </resources>

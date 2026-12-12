@@ -174,7 +174,9 @@ data class MockTestResultEntity(
 
 enum class MockTestCategory(val label: String) {
     FULL_MOCK("Full 150Q Mock"),
+    OFFICIAL_PYQ("2025 Official Paper"),
     MIXED_TEST("Mixed Subject"),
+    SECTIONAL_TEST("Sectional"),
     TOPIC_TEST("Topic-Wise")
 }
 
@@ -266,6 +268,17 @@ data class PlannerTaskEntity(
         }
 }
 
+@Entity(tableName = "current_affairs_notes")
+data class CurrentAffairsEntity(
+    @PrimaryKey val id: String,
+    val dateLabel: String,
+    val category: String,
+    val headline: String,
+    val summary: String,
+    val isUserAdded: Boolean = false,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val candidateName: String = "BHEL Aspirant",
@@ -273,7 +286,13 @@ data class UserPreferences(
     val dailyTargetMinutes: Int = 480,
     val lastTopicId: String = "ee_01_basic_ee",
     val plannerStartEpochDay: Long = 0L,
-    val lastSyncedEpochMillis: Long = 0L
+    val lastSyncedEpochMillis: Long = 0L,
+    // Configurable 2027 Exam Pattern & Marking (default benchmarked to 11 Apr 2025 Shift 1 & Advt. 03/2026)
+    val examDurationMinutes: Int = 150,
+    val positiveMark: Float = 1.0f,
+    val negativeMark: Float = 0.25f,
+    val dailyQuestionTarget: Int = 40,
+    val examNotificationLabel: String = "BHEL Advt. 03/2026 · ST Electrical 2027"
 )
 
 data class SubjectProgressSummary(

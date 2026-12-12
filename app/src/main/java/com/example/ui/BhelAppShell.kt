@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MenuBook
@@ -65,7 +66,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,6 +92,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.LearnScreen
 import com.example.ui.screens.MockTestScreen
 import com.example.ui.screens.PracticeScreen
+import com.example.ui.screens.PracticeWorkspaceMode
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.StudyPlannerScreen
 import com.example.ui.theme.BhelTheme
@@ -98,6 +102,7 @@ object BhelRoutes {
     const val LEARN = "learn"
     const val PRACTICE = "practice"
     const val MOCK_TEST = "mock_test"
+    const val PERFORMANCE = "performance"
     const val PROFILE = "profile"
     const val AI_TEACHER = "ai_teacher"
 }
@@ -137,14 +142,14 @@ private val TopLevelDestinations = listOf(
         labelRes = R.string.nav_mock_test,
         selectedIcon = Icons.Filled.Assignment,
         unselectedIcon = Icons.Outlined.Assignment,
-        topTitle = "Mock Test"
+        topTitle = "Mock Tests"
     ),
     BhelNavDestination(
-        route = BhelRoutes.PROFILE,
-        labelRes = R.string.nav_profile,
-        selectedIcon = Icons.Filled.Person,
-        unselectedIcon = Icons.Outlined.Person,
-        topTitle = "Candidate Profile"
+        route = BhelRoutes.PERFORMANCE,
+        labelRes = R.string.nav_performance,
+        selectedIcon = Icons.Filled.Analytics,
+        unselectedIcon = Icons.Outlined.Analytics,
+        topTitle = "Performance"
     )
 )
 
@@ -187,6 +192,8 @@ fun BhelAppShell(
     val currentRoute = backStackEntry?.destination?.route ?: BhelRoutes.HOME
     val currentDest = TopLevelDestinations.firstOrNull { it.route == currentRoute } ?: TopLevelDestinations.first()
     val isAiTeacherRoute = currentRoute == BhelRoutes.AI_TEACHER
+    val isProfileRoute = currentRoute == BhelRoutes.PROFILE
+    var practiceWorkspaceMode by remember { mutableStateOf(PracticeWorkspaceMode.PRACTICE_BANK) }
 
     fun navigateToTab(route: String) {
         if (route != currentRoute) {
@@ -253,17 +260,26 @@ fun BhelAppShell(
                                 }
                                 Column {
                                     Text(
-                                        text = if (isAiTeacherRoute) stringResource(id = R.string.nav_ai_teacher) else currentDest.topTitle,
+                                        text = when {
+                                            isAiTeacherRoute -> stringResource(id = R.string.nav_ai_teacher)
+                                            isProfileRoute -> "Profile & 2027 Settings"
+                                            else -> currentDest.topTitle
+                                        },
                                         style = MaterialTheme.typography.titleMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = if (isAiTeacherRoute) "1-on-1 Beginner Electrical Tutor" else "Electrical Engineering Prep",
+                                        text = when {
+                                            isAiTeacherRoute -> "1-on-1 Beginner Electrical Tutor"
+                                            isProfileRoute -> uiState.preferences.examNotificationLabel
+                                            else -> "BHEL ST Electrical · Advt. 03/2026"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ext.tealAccent,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -324,6 +340,24 @@ fun BhelAppShell(
                                     imageVector = if (isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
                                     contentDescription = stringResource(id = R.string.cd_toggle_theme),
                                     tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (isProfileRoute) {
+                                        navController.popBackStack()
+                                    } else {
+                                        navController.navigate(BhelRoutes.PROFILE) {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("top_bar_profile_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isProfileRoute) Icons.Filled.Person else Icons.Outlined.Person,
+                                    contentDescription = stringResource(id = R.string.cd_open_profile),
+                                    tint = if (isProfileRoute) ext.tealAccent else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         },
@@ -510,6 +544,17 @@ fun BhelAppShell(
                                             viewModel.openLearningPathway()
                                             navigateToTab(BhelRoutes.LEARN)
                                         },
+                                        onOpenPreviousPaper = {
+                                            practiceWorkspaceMode = PracticeWorkspaceMode.OFFICIAL_PAPER_2025
+                                            navigateToTab(BhelRoutes.PRACTICE)
+                                        },
+                                        onOpenGoldModule1 = {
+                                            viewModel.openTopicInLearn("ee_01_basic_ee")
+                                            navigateToTab(BhelRoutes.LEARN)
+                                        },
+                                        onOpenPerformanceTab = {
+                                            navigateToTab(BhelRoutes.PERFORMANCE)
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -623,12 +668,20 @@ fun BhelAppShell(
                             uiState = uiState,
                             selectedSubject = practiceSubject,
                             weakOnly = practiceWeakOnly,
+                            activeMode = practiceWorkspaceMode,
+                            onSelectMode = { practiceWorkspaceMode = it },
                             onSelectFilter = viewModel::setPracticeFilter,
                             onAnswerQuestion = viewModel::submitPracticeAnswer,
                             onOpenTopicNotes = { topicId ->
                                 viewModel.openTopicInLearn(topicId)
                                 navigateToTab(BhelRoutes.LEARN)
-                            }
+                            },
+                            onLaunchOfficial2025Mock = {
+                                viewModel.startOfficial2025PaperMock()
+                                navigateToTab(BhelRoutes.MOCK_TEST)
+                            },
+                            onSaveCurrentAffair = viewModel::saveCurrentAffair,
+                            onDeleteCurrentAffair = viewModel::deleteCurrentAffair
                         )
                     }
 
@@ -638,6 +691,8 @@ fun BhelAppShell(
                             activeMock = activeMock,
                             reviewingSavedMock = reviewingSavedMock,
                             onStartMock = viewModel::startMockTest,
+                            onStartOfficial2025Mock = viewModel::startOfficial2025PaperMock,
+                            onStartSectionalMock = viewModel::startSectionalMock,
                             onSelectAnswer = viewModel::selectMockAnswer,
                             onClearAnswer = viewModel::clearMockAnswer,
                             onToggleReview = viewModel::toggleMockReviewFlag,
@@ -645,7 +700,48 @@ fun BhelAppShell(
                             onSubmitMock = { viewModel.submitMockTest(autoSubmitted = false) },
                             onExitMock = viewModel::exitMockSession,
                             onOpenSavedReview = viewModel::openSavedMockReview,
-                            onCloseSavedReview = viewModel::closeSavedMockReview
+                            onCloseSavedReview = viewModel::closeSavedMockReview,
+                            onOpenTopicLesson = { topicId ->
+                                viewModel.closeSavedMockReview()
+                                viewModel.exitMockSession()
+                                viewModel.openTopicInLearn(topicId)
+                                navigateToTab(BhelRoutes.LEARN)
+                            },
+                            onOpenExamSettings = {
+                                navController.navigate(BhelRoutes.PROFILE) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        )
+                    }
+
+                    composable(BhelRoutes.PERFORMANCE) {
+                        AnalyticsScreen(
+                            uiState = uiState,
+                            activeRetest = activeMistakeRetest,
+                            onStartMistakeRetest = viewModel::startMistakeRetest,
+                            onSubmitMistakeRetestAnswer = viewModel::submitMistakeRetestAnswer,
+                            onAdvanceMistakeRetest = viewModel::advanceMistakeRetest,
+                            onPreviousMistakeRetest = viewModel::previousMistakeRetest,
+                            onCloseMistakeRetest = viewModel::closeMistakeRetest,
+                            onSaveMistakeNote = viewModel::saveMistakePersonalNote,
+                            onLogManualStudyMinutes = viewModel::logManualStudyMinutes,
+                            onScheduleRecommendedRevision = { topicId ->
+                                viewModel.scheduleRecommendedRevision(topicId)
+                                viewModel.selectPlannerDay(uiState.currentStudyDay)
+                                viewModel.setHomeWorkspaceTab(HomeWorkspaceTab.PLANNER)
+                                navigateToTab(BhelRoutes.HOME)
+                            },
+                            onOpenTopicInLearn = { topicId ->
+                                viewModel.openTopicInLearn(topicId)
+                                navigateToTab(BhelRoutes.LEARN)
+                            },
+                            onOpenPracticeSubject = { subject ->
+                                practiceWorkspaceMode = PracticeWorkspaceMode.PRACTICE_BANK
+                                viewModel.setPracticeFilter(subject, weakOnly = false)
+                                navigateToTab(BhelRoutes.PRACTICE)
+                            },
+                            onOpenMockTestTab = { navigateToTab(BhelRoutes.MOCK_TEST) }
                         )
                     }
 
@@ -658,10 +754,10 @@ fun BhelAppShell(
                             onShiftExamDate = viewModel::shiftExamDateDays,
                             onSetExamPresetDays = viewModel::setExamPresetDaysFromToday,
                             onUpdateDailyTargetHours = viewModel::updateDailyTargetHours,
+                            onUpdateExamConfiguration = viewModel::updateExamConfiguration,
                             onResetAllProgress = viewModel::resetAllProgress,
                             onOpenAnalytics = {
-                                viewModel.setHomeWorkspaceTab(HomeWorkspaceTab.ANALYTICS)
-                                navigateToTab(BhelRoutes.HOME)
+                                navigateToTab(BhelRoutes.PERFORMANCE)
                             },
                             onSyncNow = { viewModel.syncWithCloud(showSnackbarOnSuccess = true) },
                             onExportBackupJson = { viewModel.exportBackupJson() },
@@ -785,12 +881,17 @@ private fun HomeWorkspaceToggleBar(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            HomeWorkspaceTab.entries.forEach { tab ->
+            listOf(HomeWorkspaceTab.DASHBOARD, HomeWorkspaceTab.PLANNER).forEach { tab ->
                 val selected = tab == activeTab
                 val icon = when (tab) {
                     HomeWorkspaceTab.DASHBOARD -> Icons.Filled.Dashboard
                     HomeWorkspaceTab.PLANNER -> Icons.Filled.CalendarMonth
                     HomeWorkspaceTab.ANALYTICS -> Icons.Filled.Analytics
+                }
+                val baseLabel = when (tab) {
+                    HomeWorkspaceTab.DASHBOARD -> "Dashboard"
+                    HomeWorkspaceTab.PLANNER -> "8h Planner"
+                    HomeWorkspaceTab.ANALYTICS -> "Analytics"
                 }
                 val suffix = when (tab) {
                     HomeWorkspaceTab.PLANNER -> if (missedCount > 0) " ($missedCount)" else ""
@@ -822,7 +923,7 @@ private fun HomeWorkspaceToggleBar(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "${tab.label}$suffix",
+                            text = "$baseLabel$suffix",
                             style = MaterialTheme.typography.labelMedium,
                             color = if (selected) ext.onTealSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

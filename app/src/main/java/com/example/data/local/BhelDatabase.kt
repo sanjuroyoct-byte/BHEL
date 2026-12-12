@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.model.AiTeacherProgressEntity
 import com.example.data.model.AiWeakConceptEntity
+import com.example.data.model.CurrentAffairsEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerTaskEntity
@@ -28,9 +29,10 @@ import com.example.data.model.SyllabusTopicEntity
         StudySessionLogEntity::class,
         MistakeNoteEntity::class,
         AiTeacherProgressEntity::class,
-        AiWeakConceptEntity::class
+        AiWeakConceptEntity::class,
+        CurrentAffairsEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class BhelDatabase : RoomDatabase() {
@@ -44,6 +46,7 @@ abstract class BhelDatabase : RoomDatabase() {
     abstract fun mistakeNoteDao(): MistakeNoteDao
     abstract fun aiTeacherProgressDao(): AiTeacherProgressDao
     abstract fun aiWeakConceptDao(): AiWeakConceptDao
+    abstract fun currentAffairsDao(): CurrentAffairsDao
 
     companion object {
         @Volatile
@@ -203,6 +206,25 @@ abstract class BhelDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `current_affairs_notes` (
+                        `id` TEXT NOT NULL,
+                        `dateLabel` TEXT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `headline` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `isUserAdded` INTEGER NOT NULL,
+                        `updatedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): BhelDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -217,7 +239,8 @@ abstract class BhelDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()

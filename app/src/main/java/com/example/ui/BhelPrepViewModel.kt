@@ -22,8 +22,10 @@ import com.example.data.pathway.ElectricalPathwaySnapshot
 import com.example.data.model.AiTeacherProgressEntity
 import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.BhelSubjects
+import com.example.data.model.CurrentAffairsEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestBlueprint
+import com.example.data.model.MockTestCategory
 import com.example.data.model.MockTestResultEntity
 import com.example.data.model.PlannerRevisionStatus
 import com.example.data.model.PlannerTaskEntity
@@ -38,6 +40,10 @@ import com.example.data.model.SyllabusSubtopicEntity
 import com.example.data.model.SyllabusTopicEntity
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
+import com.example.data.planner.DailyAllocationBreakdown
+import com.example.data.planner.StudyPlannerEngine
+import com.example.data.previouspaper.OfficialPaper2025Repository
+import com.example.data.previouspaper.OfficialPaperAnalysisSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -165,7 +171,13 @@ data class BhelUiState(
     val topicMasteryById: Map<String, TopicMasterySnapshot> = emptyMap(),
     val overallMastery: OverallMasterySummary = OverallMasterySummary(),
     // Complete Beginner-to-BHEL 11-Topic Electrical Learning Pathway
-    val electricalPathway: ElectricalPathwaySnapshot = ElectricalPathwaySnapshot()
+    val electricalPathway: ElectricalPathwaySnapshot = ElectricalPathwaySnapshot(),
+    // BHEL ST 2027 Complete Upgrade State
+    val currentAffairs: List<CurrentAffairsEntity> = emptyList(),
+    val todayQuestionsSolvedCount: Int = 0,
+    val dailyAllocation: DailyAllocationBreakdown = StudyPlannerEngine.computeDailyAllocation(480),
+    val official2025PaperSummary: OfficialPaperAnalysisSummary = OfficialPaper2025Repository.analysisSummary,
+    val allLookupQuestions: List<PracticeQuestion> = emptyList()
 )
 
 private data class BaseLocalData(
@@ -185,7 +197,8 @@ private data class AnalyticsLocalData(
     val studyLogs: List<StudySessionLogEntity>,
     val mistakes: List<MistakeNoteEntity>,
     val aiProgress: List<AiTeacherProgressEntity>,
-    val aiWeakConcepts: List<AiWeakConceptEntity>
+    val aiWeakConcepts: List<AiWeakConceptEntity>,
+    val currentAffairs: List<CurrentAffairsEntity>
 )
 
 class BhelPrepViewModel(
@@ -524,9 +537,10 @@ class BhelPrepViewModel(
         repository.studySessionLogsFlow,
         repository.mistakeNotesFlow,
         repository.aiTeacherProgressFlow,
-        repository.aiWeakConceptsFlow
-    ) { logs, mistakes, aiProgress, aiWeak ->
-        AnalyticsLocalData(logs, mistakes, aiProgress, aiWeak)
+        repository.aiWeakConceptsFlow,
+        repository.currentAffairsFlow
+    ) { logs, mistakes, aiProgress, aiWeak, currentAffairs ->
+        AnalyticsLocalData(logs, mistakes, aiProgress, aiWeak, currentAffairs)
     }
 
     val uiState: StateFlow<BhelUiState> = combine(
@@ -545,6 +559,7 @@ class BhelPrepViewModel(
         val mistakes = analyticsLocal.mistakes
         val aiProgress = analyticsLocal.aiProgress
         val aiWeakConcepts = analyticsLocal.aiWeakConcepts
+        val currentAffairs = analyticsLocal.currentAffairs
 
         val todayEpochDay = currentEpochDay()
         val daysLeft = max(0, (prefs.targetExamEpochDay - todayEpochDay).toInt())
@@ -674,6 +689,9 @@ class BhelPrepViewModel(
             dailyTargetMinutes = prefs.dailyTargetMinutes
         )
 
+        val todayQuestionsSolved = attempts.count { it.dayKey == todayKey }
+        val dailyAllocation = StudyPlannerEngine.computeDailyAllocation(prefs.dailyTargetMinutes)
+
         BhelUiState(
             isLoading = false,
             preferences = prefs,
@@ -715,14 +733,20 @@ class BhelPrepViewModel(
             subtopicMasteryById = subMasteryMap,
             topicMasteryById = topicMasteryMap,
             overallMastery = overallMasterySummary,
-            electricalPathway = electricalPathwaySnapshot
+            electricalPathway = electricalPathwaySnapshot,
+            currentAffairs = currentAffairs,
+            todayQuestionsSolvedCount = todayQuestionsSolved,
+            dailyAllocation = dailyAllocation,
+            official2025PaperSummary = OfficialPaper2025Repository.analysisSummary,
+            allLookupQuestions = repository.allCombinedQuestionsForLookup
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = BhelUiState(
             allQuestions = repository.allQuestions,
-            mockBlueprints = repository.mockBlueprints
+            mockBlueprints = repository.mockBlueprints,
+            allLookupQuestions = repository.allCombinedQuestionsForLookup
         )
     )
 
@@ -1206,11 +1230,21 @@ class BhelPrepViewModel(
         mockTimerJob?.cancel()
         mockSubmissionGuard.resetSession()
         _reviewingSavedMock.value = null
-        val selectedQuestions = ExamScoringEngine.buildExamPaper(blueprint, repository.allQuestions)
-        val totalSec = blueprint.durationMinutes * 60
+        val prefs = uiState.value.preferences
+        val configuredBlueprint = blueprint.copy(
+            durationMinutes = if (blueprint.id == "full_bhel_150") {
+                prefs.examDurationMinutes
+            } else {
+                blueprint.durationMinutes
+            },
+            positiveMark = prefs.positiveMark,
+            negativeMark = prefs.negativeMark
+        )
+        val selectedQuestions = ExamScoringEngine.buildExamPaper(configuredBlueprint, repository.allQuestions)
+        val totalSec = configuredBlueprint.durationMinutes * 60
         _activeMock.value = ActiveMockSession(
             attemptKey = "attempt_${UUID.randomUUID().toString().replace("-", "").take(20)}",
-            blueprint = blueprint,
+            blueprint = configuredBlueprint,
             questions = selectedQuestions,
             currentIndex = 0,
             answers = emptyMap(),
@@ -1224,6 +1258,110 @@ class BhelPrepViewModel(
             scoreReport = null
         )
         runMockTicker()
+    }
+
+    /**
+     * Launches the authentic 150-question BHEL ST Electrical Official Paper (11 Apr 2025, Shift 1)
+     * as a real timed CBT mock exam using the user's configured duration and marking scheme.
+     */
+    fun startOfficial2025PaperMock() {
+        mockTimerJob?.cancel()
+        mockSubmissionGuard.resetSession()
+        _reviewingSavedMock.value = null
+        val prefs = uiState.value.preferences
+        val blueprint = MockTestBlueprint(
+            id = "official_2025_shift1_150",
+            title = "Official Paper: 11 Apr 2025 Shift 1 (150 Qs)",
+            subtitle = "Authentic BHEL ST Electrical Paper · 100 Tech + 20 Reas + 10 GK + 20 Eng",
+            durationMinutes = prefs.examDurationMinutes,
+            questionCount = 150,
+            category = MockTestCategory.OFFICIAL_PYQ,
+            positiveMark = prefs.positiveMark,
+            negativeMark = prefs.negativeMark
+        )
+        val officialQuestions = OfficialPaper2025Repository.practiceQuestionsForMock
+        val totalSec = blueprint.durationMinutes * 60
+        _activeMock.value = ActiveMockSession(
+            attemptKey = "attempt_pyq2025_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            blueprint = blueprint,
+            questions = officialQuestions,
+            currentIndex = 0,
+            answers = emptyMap(),
+            markedForReview = emptySet(),
+            questionTimesSeconds = emptyMap(),
+            remainingSeconds = totalSec,
+            totalSeconds = totalSec,
+            isSubmitting = false,
+            isSubmitted = false,
+            lastResult = null,
+            scoreReport = null
+        )
+        runMockTicker()
+    }
+
+    fun startSectionalMock(subject: String) {
+        val (title, qCount, mins) = when (subject) {
+            BhelSubjects.REASONING -> Triple("Sectional Test · Reasoning (20 Qs)", 20, 20)
+            BhelSubjects.ENGLISH -> Triple("Sectional Test · General English (20 Qs)", 20, 15)
+            BhelSubjects.GENERAL_KNOWLEDGE -> Triple("Sectional Test · General Knowledge (10 Qs)", 10, 10)
+            else -> Triple("Sectional Test · Electrical Core (50 Qs)", 50, 50)
+        }
+        val blueprint = MockTestBlueprint(
+            id = "sectional_${subject.lowercase(Locale.US).replace(" ", "_")}",
+            title = title,
+            subtitle = "BHEL ST Sectional Timed Drill · Configurable Marking",
+            durationMinutes = mins,
+            questionCount = qCount,
+            category = MockTestCategory.SECTIONAL_TEST,
+            subjectsFilter = setOf(subject)
+        )
+        startMockTest(blueprint)
+    }
+
+    fun updateExamConfiguration(
+        durationMinutes: Int,
+        positiveMark: Float,
+        negativeMark: Float,
+        dailyQuestionTarget: Int
+    ) {
+        viewModelScope.launch {
+            repository.setExamConfiguration(
+                durationMinutes = durationMinutes,
+                positiveMark = positiveMark,
+                negativeMark = negativeMark,
+                dailyQuestionTarget = dailyQuestionTarget
+            )
+            showTransientMessage("2027 Exam settings saved (${durationMinutes}m · +$positiveMark / −$negativeMark · $dailyQuestionTarget Q/day).")
+            markLocalChangeForCloudSync()
+        }
+    }
+
+    fun saveCurrentAffair(
+        title: String,
+        summary: String,
+        category: String,
+        dateLabel: String,
+        sourceTag: String
+    ) {
+        viewModelScope.launch {
+            repository.upsertCurrentAffair(title, summary, category, dateLabel, sourceTag)
+            showTransientMessage("Dated Current Affairs note saved.")
+        }
+    }
+
+    fun deleteCurrentAffair(id: String) {
+        viewModelScope.launch {
+            repository.deleteCurrentAffair(id)
+        }
+    }
+
+    fun flagSubtopicRevisionFromLesson(subtopicId: String, topicId: String) {
+        val currentDay = uiState.value.currentStudyDay
+        viewModelScope.launch {
+            repository.flagSubtopicRevisionFromLesson(subtopicId, topicId, currentDay)
+            showTransientMessage("Added to Revision Due & Weak-Area Planner.")
+            markLocalChangeForCloudSync()
+        }
     }
 
     private fun runMockTicker() {

@@ -886,10 +886,19 @@ object LearningContentEngine {
         ElectricalLessonLibraryA.packs + ElectricalLessonLibraryB.packs + generalPacks
     }
 
+    private val goldStandardLessons: Map<String, SubtopicLesson> by lazy {
+        BasicElectricalGoldPartA.lessons + BasicElectricalGoldPartB.lessons
+    }
+
+    fun isGoldStandardSubtopic(subtopicId: String): Boolean =
+        goldStandardLessons.containsKey(subtopicId)
+
     fun getLessonForSubtopic(
         subtopic: SyllabusSubtopicEntity,
         topic: SyllabusTopicEntity
     ): SubtopicLesson {
+        goldStandardLessons[subtopic.id]?.let { return it }
+
         val pack = allPacks[topic.id]
         if (pack == null) {
             return SubtopicLesson(
@@ -913,7 +922,11 @@ object LearningContentEngine {
                 examPoints = topic.keyConcepts,
                 commonMistakes = listOf("Skipping unit conversions before substituting values."),
                 practiceMcqs = emptyList(),
-                shortRevisionNotes = topic.keyConcepts.take(3)
+                shortRevisionNotes = topic.keyConcepts.take(3),
+                exactDefinition = topic.summary,
+                detailedExplanation = listOf(topic.summary),
+                bhelFactsAndTraps = topic.keyConcepts,
+                formulaRevisionSheet = topic.formulas
             )
         }
 
@@ -940,7 +953,17 @@ object LearningContentEngine {
             examPoints = pack.examPoints,
             commonMistakes = pack.commonMistakes,
             practiceMcqs = pack.practiceMcqs,
-            shortRevisionNotes = pack.shortRevisionNotes
+            shortRevisionNotes = pack.shortRevisionNotes,
+            prerequisites = listOf(
+                "Basic Electrical fundamentals & SI units",
+                "Core concepts of ${topic.title}"
+            ),
+            exactDefinition = pack.definitions.firstOrNull()?.let { "${it.term}: ${it.meaning}" } ?: topic.summary,
+            physicalMeaningAndPrinciple = leadParagraph,
+            detailedExplanation = pack.baseExplanation,
+            bhelFactsAndTraps = pack.examPoints + pack.commonMistakes.map { "Common Trap: $it" },
+            formulaRevisionSheet = pack.formulas.map { "${it.title}: ${it.expression}" },
+            bhelLevelMcqs = pack.practiceMcqs
         )
     }
 

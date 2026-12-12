@@ -31,7 +31,9 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.TimerOff
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -334,15 +336,31 @@ fun MockResultAndReviewView(
     isSavedHistoryReview: Boolean,
     onDone: () -> Unit,
     onRetake: (() -> Unit)?,
+    onOpenTopicLesson: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = BhelTheme.extendedColors
     val scoreRatio = (result.netScore / result.maxScore.coerceAtLeast(1f)).coerceIn(0f, 1f)
-    val positiveMarks = result.correctCount * 1.0f
+    val positiveMarks = if (scoreReport.totalQuestions > 0) scoreReport.positiveMarks else result.correctCount * 1.0f
     val negativeDeducted = if (result.negativeMarksDeducted > 0f || result.wrongCount == 0) {
         result.negativeMarksDeducted
     } else {
-        result.wrongCount * 0.25f
+        scoreReport.negativeMarksDeducted
+    }
+    val attemptedCount = (result.correctCount + result.wrongCount).coerceAtLeast(1)
+    val avgSecPerAttempted = result.durationSeconds.toFloat() / attemptedCount.toFloat()
+
+    // Group wrong questions by topicId so the student gets instant recommended lessons
+    val weakTopicsFromAttempt = remember(questions, answers) {
+        questions
+            .filter { q ->
+                val ans = answers[q.id]
+                ans != null && ans != q.correctIndex
+            }
+            .groupBy { it.topicId }
+            .entries
+            .sortedByDescending { it.value.size }
+            .take(5)
     }
 
     var activeFilter by remember { mutableStateOf(ReviewFilter.ALL) }
@@ -475,7 +493,13 @@ fun MockResultAndReviewView(
                                 color = ext.danger
                             )
                             Text(
-                                text = "Unanswered: ${result.unattemptedCount} (0 marks) · Time: ${BhelPrepViewModel.formatExamClock(result.durationSeconds)}",
+                                text = String.format(
+                                    Locale.US,
+                                    "Unanswered: %d · Time: %s · Avg %.0fs/Q",
+                                    result.unattemptedCount,
+                                    BhelPrepViewModel.formatExamClock(result.durationSeconds),
+                                    avgSecPerAttempted
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -550,6 +574,83 @@ fun MockResultAndReviewView(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             scoreReport.sectionBreakdowns.forEach { sec ->
                                 SectionBreakdownRow(sec)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (weakTopicsFromAttempt.isNotEmpty()) {
+                item(key = "weak_topics_remediation") {
+                    BhelCard(
+                        containerColor = ext.warningSurface.copy(alpha = 0.55f),
+                        borderColor = ext.warning.copy(alpha = 0.45f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.WarningAmber,
+                                contentDescription = null,
+                                tint = ext.warning,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Weak Concepts & Recommended Next Lessons",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Every wrong answer is logged in your Mistake Notebook. Jump straight into the linked syllabus topic to fix the concept:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            weakTopicsFromAttempt.forEach { (topicId, wrongList) ->
+                                val subj = shortSubjectLabel(wrongList.first().subject)
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, ext.cardBorder),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "$subj · ${wrongList.size} wrong",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ext.danger
+                                            )
+                                            Text(
+                                                text = topicId.replace("_", " ").uppercase(Locale.US),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onOpenTopicLesson(topicId) },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.height(40.dp)
+                                        ) {
+                                            Icon(Icons.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Study Lesson", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

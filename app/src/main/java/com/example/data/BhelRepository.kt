@@ -12,6 +12,7 @@ import com.example.data.model.AiTeacherMasteryRules
 import com.example.data.model.AiTeacherProgressEntity
 import com.example.data.model.AiWeakConceptEntity
 import com.example.data.model.BhelSubjects
+import com.example.data.model.CurrentAffairsEntity
 import com.example.data.model.MistakeNoteEntity
 import com.example.data.model.MockTestBlueprint
 import com.example.data.model.MockTestResultEntity
@@ -27,6 +28,7 @@ import com.example.data.model.SyllabusTopicEntity
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
 import com.example.data.planner.StudyPlannerEngine
+import com.example.data.previouspaper.OfficialPaper2025Repository
 import com.example.data.seed.BhelSeedContent
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -47,6 +49,7 @@ class BhelRepository(
     private val mistakeNoteDao = database.mistakeNoteDao()
     private val aiTeacherProgressDao = database.aiTeacherProgressDao()
     private val aiWeakConceptDao = database.aiWeakConceptDao()
+    private val currentAffairsDao = database.currentAffairsDao()
 
     val studyBlocksFlow: Flow<List<StudyBlockEntity>> = studyBlockDao.observeAllBlocks()
     val syllabusTopicsFlow: Flow<List<SyllabusTopicEntity>> = syllabusDao.observeAllTopics()
@@ -58,9 +61,13 @@ class BhelRepository(
     val mistakeNotesFlow: Flow<List<MistakeNoteEntity>> = mistakeNoteDao.observeAllMistakes()
     val aiTeacherProgressFlow: Flow<List<AiTeacherProgressEntity>> = aiTeacherProgressDao.observeAllProgress()
     val aiWeakConceptsFlow: Flow<List<AiWeakConceptEntity>> = aiWeakConceptDao.observeAllWeakConcepts()
+    val currentAffairsFlow: Flow<List<CurrentAffairsEntity>> = currentAffairsDao.observeAll()
     val preferencesFlow: Flow<UserPreferences> = prefsRepo.preferencesFlow
 
     val allQuestions: List<PracticeQuestion> = BhelSeedContent.questionBank
+    val allCombinedQuestionsForLookup: List<PracticeQuestion> by lazy {
+        BhelSeedContent.questionBank + OfficialPaper2025Repository.practiceQuestionsForMock
+    }
     val mockBlueprints: List<MockTestBlueprint> = BhelSeedContent.mockTestBlueprints
 
     suspend fun ensureSeeded(todayEpochDay: Long) {
@@ -72,6 +79,9 @@ class BhelRepository(
         }
         if (subtopicDao.countSubtopics() == 0) {
             subtopicDao.insertAll(BhelSeedContent.defaultSyllabusSubtopics)
+        }
+        if (currentAffairsDao.count() == 0) {
+            currentAffairsDao.insertAll(defaultDatedCurrentAffairs)
         }
         val prefs = prefsRepo.preferencesFlow.first()
         if (prefs.plannerStartEpochDay <= 0L) {
@@ -626,6 +636,120 @@ class BhelRepository(
     suspend fun setLastTopicId(topicId: String) = prefsRepo.setLastTopicId(topicId)
 
     suspend fun setLastSyncedEpochMillis(millis: Long) = prefsRepo.setLastSyncedEpochMillis(millis)
+
+    suspend fun setExamConfiguration(
+        durationMinutes: Int,
+        positiveMark: Float,
+        negativeMark: Float,
+        dailyQuestionTarget: Int
+    ) = prefsRepo.setExamConfiguration(
+        durationMinutes = durationMinutes,
+        positiveMark = positiveMark,
+        negativeMark = negativeMark,
+        dailyQuestionTarget = dailyQuestionTarget
+    )
+
+    suspend fun upsertCurrentAffair(
+        title: String,
+        summary: String,
+        category: String,
+        dateLabel: String,
+        sourceTag: String
+    ) {
+        val cleanTitle = title.trim()
+        val cleanSummary = summary.trim()
+        if (cleanTitle.isBlank() || cleanSummary.isBlank()) return
+        val fullSummary = if (sourceTag.isNotBlank()) {
+            "$cleanSummary\nSource: ${sourceTag.trim()}"
+        } else {
+            cleanSummary
+        }
+        val now = System.currentTimeMillis()
+        currentAffairsDao.upsert(
+            CurrentAffairsEntity(
+                id = "ca_user_$now",
+                dateLabel = dateLabel.ifBlank { "Updated Note" },
+                category = category.ifBlank { "National & PSU" },
+                headline = cleanTitle.take(160),
+                summary = fullSummary.take(1200),
+                isUserAdded = true,
+                updatedAtMillis = now
+            )
+        )
+    }
+
+    suspend fun deleteCurrentAffair(id: String) {
+        currentAffairsDao.deleteById(id)
+    }
+
+    suspend fun flagSubtopicRevisionFromLesson(
+        subtopicId: String,
+        topicId: String,
+        currentStudyDay: Int
+    ) {
+        val now = System.currentTimeMillis()
+        subtopicDao.setSubtopicRevisionDue(subtopicId, true, now)
+        subtopicDao.setSubtopicWeak(subtopicId, true, now)
+        recalculateTopicFromSubtopics(topicId, now)
+        ensureAutoWeakRevisionForTopic(
+            topicId = topicId,
+            preferredSubtopicId = subtopicId,
+            targetDay = currentStudyDay
+        )
+    }
+
+    companion object {
+        private val defaultDatedCurrentAffairs: List<CurrentAffairsEntity> = listOf(
+            CurrentAffairsEntity(
+                id = "ca_seed_1",
+                dateLabel = "Notification · 2026–27",
+                category = "BHEL & PSU",
+                headline = "BHEL ST 2027 Recruitment (Advt. No. 03/2026) Key Facts",
+                summary = "Electrical Engineering vacancies: 30 (out of 300 Engineering ST posts). Tentative CBT date: 27 Jan 2027. Minimum qualifying cut-off: 40% (UR/EWS), 30% (SC/ST/OBC-NCL); DV shortlisting ratio 1:3. BHEL operates under the Ministry of Heavy Industries (Maharatna PSU, est. 1964, 15 manufacturing units).\nSource: Official Advt. 03/2026 (Verify latest corrigendum)",
+                isUserAdded = false
+            ),
+            CurrentAffairsEntity(
+                id = "ca_seed_2",
+                dateLabel = "Reference · 2026",
+                category = "Power & Energy",
+                headline = "Indian Power Sector & Grid-India Essentials",
+                summary = "India operates a single synchronized 50 Hz national grid ('One Nation, One Grid, One Frequency') overseen by Grid-India (formerly POSOCO) and PGCIL (CTU). Key PSUs: NTPC (Thermal/Power), NHPC (Hydro), NPCIL (Nuclear), PGCIL (EHV Transmission), BHEL (Heavy Electrical Equipment).\nSource: Ministry of Power / Static + Current Baseline",
+                isUserAdded = false
+            ),
+            CurrentAffairsEntity(
+                id = "ca_seed_3",
+                dateLabel = "Benchmark · 2025–26",
+                category = "Polity & Governance",
+                headline = "Constitution & Polity High-Frequency Articles (Observed in 2025 Paper)",
+                summary = "2025 Shift 1 GK tested Indian polity & legal landmarks (Art. 14–32 Fundamental Rights, Art. 44 UCC, Art. 324 Election Commission, Art. 280 Finance Commission, 42nd & 73rd/74th Amendments). Revise constitutional bodies, Parliament sessions, and recent major Acts.\nSource: Aligned to 11 Apr 2025 Shift 1 GK Pattern",
+                isUserAdded = false
+            ),
+            CurrentAffairsEntity(
+                id = "ca_seed_4",
+                dateLabel = "Reference · 2026",
+                category = "Science & Space",
+                headline = "Science, Space (ISRO) & Defence Milestones",
+                summary = "Track latest ISRO launches (Gaganyaan, Aditya-L1, Chandrayaan-3, SSLV/LVM3), DRDO indigenous systems, and Nobel Prizes in Physics/Chemistry/Medicine. Add your own monthly dated updates here using '+ Add Current Affair Note' as the 2027 exam approaches.\nSource: ISRO / DRDO — Keep updated 6 months pre-exam",
+                isUserAdded = false
+            ),
+            CurrentAffairsEntity(
+                id = "ca_seed_5",
+                dateLabel = "Reference · 2026",
+                category = "Economy & Schemes",
+                headline = "Major National Schemes, Economy & RBI Indicators",
+                summary = "Revise PM-Surya Ghar Muft Bijli Yojana (rooftop solar), Revamped Distribution Sector Scheme (RDSS), National Green Hydrogen Mission, Union Budget capital expenditure focus, and RBI monetary policy tools (Repo, Reverse Repo, CRR, SLR).\nSource: PIB / Union Budget — Add latest 2026–27 updates",
+                isUserAdded = false
+            ),
+            CurrentAffairsEntity(
+                id = "ca_seed_6",
+                dateLabel = "Static + Current · 2026",
+                category = "Sports & Awards",
+                headline = "Sports Trophies, Awards & International Headquarters",
+                summary = "Core quick-recall bank: Thomas/Uber Cup (Badminton), Santosh/Durand Cup (Football), Davis Cup (Tennis), Ranji/Deodhar Trophy (Cricket). HQ: UN (New York), WHO/WTO/ILO (Geneva), UNESCO (Paris), ICJ (The Hague), IAEA (Vienna).\nSource: Standard PSU GK Checklist",
+                isUserAdded = false
+            )
+        )
+    }
 
     // --- Personal AI Teacher Persistence (Offline-First + Weak Concept Integration) ---
 

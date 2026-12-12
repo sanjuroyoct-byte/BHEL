@@ -96,7 +96,8 @@ jobs:
             --tests "com.example.Step8QaAuditTest" \
             --tests "com.example.AiTeacherEngineTest" \
             --tests "com.example.TopicMasteryEngineTest" \
-            --tests "com.example.BeginnerToBhelPathwayEngineTest"
+            --tests "com.example.BeginnerToBhelPathwayEngineTest" \
+            --tests "com.example.BhelUpgradeVerificationTest"
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug

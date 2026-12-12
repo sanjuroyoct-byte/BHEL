@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.History
@@ -64,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.exam.ExamScoringEngine
+import com.example.data.model.BhelSubjects
 import com.example.data.model.MockTestBlueprint
 import com.example.data.model.MockTestCategory
 import com.example.data.model.MockTestResultEntity
@@ -90,6 +93,8 @@ fun MockTestScreen(
     activeMock: ActiveMockSession?,
     reviewingSavedMock: MockTestResultEntity?,
     onStartMock: (MockTestBlueprint) -> Unit,
+    onStartOfficial2025Mock: () -> Unit = {},
+    onStartSectionalMock: (String) -> Unit = {},
     onSelectAnswer: (String, Int) -> Unit,
     onClearAnswer: (String) -> Unit,
     onToggleReview: (String) -> Unit,
@@ -98,6 +103,8 @@ fun MockTestScreen(
     onExitMock: () -> Unit,
     onOpenSavedReview: (MockTestResultEntity) -> Unit,
     onCloseSavedReview: () -> Unit,
+    onOpenTopicLesson: (String) -> Unit = {},
+    onOpenExamSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // 1. Active or freshly-submitted mock test session
@@ -120,7 +127,14 @@ fun MockTestScreen(
                 scoreReport = report,
                 isSavedHistoryReview = false,
                 onDone = onExitMock,
-                onRetake = { onStartMock(activeMock.blueprint) },
+                onRetake = {
+                    if (activeMock.blueprint.category == MockTestCategory.OFFICIAL_PYQ) {
+                        onStartOfficial2025Mock()
+                    } else {
+                        onStartMock(activeMock.blueprint)
+                    }
+                },
+                onOpenTopicLesson = onOpenTopicLesson,
                 modifier = modifier
             )
         } else {
@@ -141,8 +155,9 @@ fun MockTestScreen(
     // 2. Saved test review reopened from history
     if (reviewingSavedMock != null) {
         BackHandler(onBack = onCloseSavedReview)
-        val questionLookup = remember(uiState.allQuestions) {
-            uiState.allQuestions.associateBy { it.id }
+        val lookupSource = if (uiState.allLookupQuestions.isNotEmpty()) uiState.allLookupQuestions else uiState.allQuestions
+        val questionLookup = remember(lookupSource) {
+            lookupSource.associateBy { it.id }
         }
         val restoredQuestions = remember(reviewingSavedMock.id, questionLookup) {
             ExamScoringEngine.deserializeIdList(reviewingSavedMock.questionIdsSerialized)
@@ -154,10 +169,12 @@ fun MockTestScreen(
         val restoredMarked = remember(reviewingSavedMock.id) {
             ExamScoringEngine.deserializeIdList(reviewingSavedMock.markedForReviewSerialized).toSet()
         }
-        val restoredReport = remember(reviewingSavedMock.id, restoredQuestions, restoredAnswers) {
+        val restoredReport = remember(reviewingSavedMock.id, restoredQuestions, restoredAnswers, uiState.preferences) {
             ExamScoringEngine.evaluate(
                 questions = restoredQuestions,
-                answers = restoredAnswers
+                answers = restoredAnswers,
+                positiveMark = uiState.preferences.positiveMark,
+                negativeMark = uiState.preferences.negativeMark
             )
         }
         val matchingBlueprint = remember(reviewingSavedMock.testId, uiState.mockBlueprints) {
@@ -171,12 +188,22 @@ fun MockTestScreen(
             scoreReport = restoredReport,
             isSavedHistoryReview = true,
             onDone = onCloseSavedReview,
-            onRetake = matchingBlueprint?.let { bp ->
-                {
-                    onCloseSavedReview()
-                    onStartMock(bp)
+            onRetake = when {
+                reviewingSavedMock.testId == "official_2025_shift1_150" -> {
+                    {
+                        onCloseSavedReview()
+                        onStartOfficial2025Mock()
+                    }
                 }
+                matchingBlueprint != null -> {
+                    {
+                        onCloseSavedReview()
+                        onStartMock(matchingBlueprint)
+                    }
+                }
+                else -> null
             },
+            onOpenTopicLesson = onOpenTopicLesson,
             modifier = modifier
         )
         return
@@ -202,18 +229,40 @@ fun MockTestScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item(key = "mock_banner") {
+                val prefs = uiState.preferences
                 BhelCard(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                 ) {
-                    Text(
-                        text = "BHEL ST 2027 CBT Exam Engine",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "BHEL ST 2027 CBT Exam Engine",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onOpenExamSettings,
+                            modifier = Modifier.testTag("mock_configure_rules_button")
+                        ) {
+                            Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Rules")
+                        }
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "150 Questions · 120 Minutes · +1.0 Correct · -0.25 Incorrect · 0 Unanswered · Answers locked until submission.",
+                        text = String.format(
+                            Locale.US,
+                            "150 Qs · %d min · +%.2f Correct · -%.2f Incorrect · 0 Unanswered · Answers locked until submission.",
+                            prefs.examDurationMinutes,
+                            prefs.positiveMark,
+                            prefs.negativeMark
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
                     )
@@ -263,6 +312,99 @@ fun MockTestScreen(
                             contentColor = Color.White,
                             icon = Icons.Filled.CheckCircle
                         )
+                    }
+                }
+            }
+
+            // Official 11 Apr 2025 Shift 1 Paper Timed CBT Card
+            item(key = "official_2025_cbt_card") {
+                val prefs = uiState.preferences
+                BhelCard(
+                    containerColor = ext.tealSurface.copy(alpha = 0.72f),
+                    borderColor = ext.tealAccent
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MetricPillBadge(
+                            label = "AUTHENTIC OFFICIAL PAPER",
+                            containerColor = ext.tealAccent,
+                            contentColor = Color.White,
+                            icon = Icons.Filled.Verified
+                        )
+                        Text(
+                            text = "${prefs.examDurationMinutes} min · 150 Qs",
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = ext.onTealSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "BHEL ST Electrical — 11 April 2025 (Shift 1)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Attempt all 150 real Shift-1 questions under full CBT exam conditions (100 Technical + 20 Reasoning + 10 GK + 20 English) with official key & detailed faculty explanations after submission.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = onStartOfficial2025Mock,
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("start_official_2025_cbt_button")
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Start Official 2025 Paper CBT (${prefs.examDurationMinutes} min)")
+                    }
+                }
+            }
+
+            // Quick Sectional Timed Tests
+            item(key = "sectional_tests_strip") {
+                BhelCard {
+                    Text(
+                        text = "Sectional Timed Drills",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Targeted speed drills for each BHEL CBT section using your configured marking rules.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(
+                            listOf(
+                                Triple(BhelSubjects.ELECTRICAL_ENGINEERING, "Electrical (50Q · 50m)", "sectional_ee"),
+                                Triple(BhelSubjects.REASONING, "Reasoning (20Q · 20m)", "sectional_reas"),
+                                Triple(BhelSubjects.ENGLISH, "English (20Q · 15m)", "sectional_eng"),
+                                Triple(BhelSubjects.GENERAL_KNOWLEDGE, "GK (10Q · 10m)", "sectional_gk")
+                            )
+                        ) { (subj, label, tag) ->
+                            OutlinedButton(
+                                onClick = { onStartSectionalMock(subj) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag(tag)
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
             }
@@ -363,9 +505,11 @@ private fun MockBlueprintCard(
     onStart: () -> Unit
 ) {
     val ext = BhelTheme.extendedColors
-    val isFullMock = blueprint.category == MockTestCategory.FULL_MOCK
+    val isFullMock = blueprint.category == MockTestCategory.FULL_MOCK || blueprint.category == MockTestCategory.OFFICIAL_PYQ
     val categoryLabel = when (blueprint.category) {
         MockTestCategory.FULL_MOCK -> "FULL BHEL PATTERN"
+        MockTestCategory.OFFICIAL_PYQ -> "OFFICIAL 2025 PAPER"
+        MockTestCategory.SECTIONAL_TEST -> "SECTIONAL DRILL"
         MockTestCategory.MIXED_TEST -> "MIXED SUBJECT"
         MockTestCategory.TOPIC_TEST -> "TOPIC-WISE"
     }
@@ -745,7 +889,12 @@ private fun ActiveMockExamView(
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             MetricPillBadge(
-                                label = "+1 / -0.25",
+                                label = String.format(
+                                    Locale.US,
+                                    "+%.2f / -%.2f",
+                                    session.blueprint.positiveMark,
+                                    session.blueprint.negativeMark
+                                ),
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -901,10 +1050,16 @@ private fun ActiveMockExamView(
             title = { Text("Submit Mock Test?") },
             text = {
                 Text(
-                    "Answered: ${session.answers.size} / ${session.questions.size}\n" +
-                        "Unanswered: $unattempted\n" +
-                        "Marked for Review: ${session.markedForReview.size}\n\n" +
-                        "Scoring: +1.0 correct, -0.25 incorrect, 0 unanswered. Full solutions will be unlocked after submission."
+                    String.format(
+                        Locale.US,
+                        "Answered: %d / %d\nUnanswered: %d\nMarked for Review: %d\n\nScoring: +%.2f correct, -%.2f incorrect, 0 unanswered. Full solutions will be unlocked after submission.",
+                        session.answers.size,
+                        session.questions.size,
+                        unattempted,
+                        session.markedForReview.size,
+                        session.blueprint.positiveMark,
+                        session.blueprint.negativeMark
+                    )
                 )
             },
             confirmButton = {
