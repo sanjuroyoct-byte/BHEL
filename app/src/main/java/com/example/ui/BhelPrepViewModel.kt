@@ -72,9 +72,9 @@ enum class HomeWorkspaceTab(val label: String) {
 }
 
 enum class LearnWorkspaceSection(val label: String) {
+    LEARN("Lessons"),
     PATHWAY("Pathway"),
-    LEARN("Learn"),
-    FORMULA_BOOK("Formula Book"),
+    FORMULA_BOOK("Formulas"),
     NOTES("Notes"),
     REVISION("Revision")
 }

@@ -128,7 +128,7 @@ private val TopLevelDestinations = listOf(
         labelRes = R.string.nav_learn,
         selectedIcon = Icons.Filled.MenuBook,
         unselectedIcon = Icons.Outlined.MenuBook,
-        topTitle = "Learn & Syllabus"
+        topTitle = "Lessons & Syllabus"
     ),
     BhelNavDestination(
         route = BhelRoutes.PRACTICE,

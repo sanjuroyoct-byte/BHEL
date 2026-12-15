@@ -148,44 +148,50 @@ fun DashboardScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Exam Countdown & Continue Learning Hero Banner
+            // 1. Exam Countdown & 1-Tap Open Next Lesson Hero Banner
             item(key = "hero_countdown") {
+                val nextLesson = remember(uiState.allSubtopics, uiState.syllabusTopics) {
+                    val eeTopics = uiState.syllabusTopics
+                        .filter { it.subject == com.example.data.model.BhelSubjects.ELECTRICAL_ENGINEERING }
+                        .sortedBy { it.topicNumber }
+                    eeTopics.firstNotNullOfOrNull { t ->
+                        uiState.subtopicsByTopicId[t.id].orEmpty()
+                            .sortedBy { it.sortOrder }
+                            .firstOrNull { !it.isCompleted }
+                    } ?: uiState.allSubtopics.firstOrNull { !it.isCompleted }
+                        ?: uiState.allSubtopics.firstOrNull()
+                }
                 ExamCountdownHeroCard(
                     uiState = uiState,
+                    nextLessonTitle = nextLesson?.title,
                     onContinueLearning = {
-                        uiState.continueTopic?.let { onContinueLearning(it.id) } ?: onOpenLearnTab()
+                        if (nextLesson != null) {
+                            onOpenLearnSubtopic(nextLesson.id)
+                        } else {
+                            uiState.continueTopic?.let { onContinueLearning(it.id) } ?: onOpenLearnTab()
+                        }
                     }
                 )
             }
 
-            // 1a. 2025 Official Paper & Gold-Standard Module 1 Quick Command Cards
-            item(key = "bhel_2025_and_gold_module_row") {
-                Bhel2027CommandCards(
+            // 1a. YOUR LESSONS — 1-Tap Direct Access (eliminates hunting through folders!)
+            item(key = "dashboard_direct_lessons_card") {
+                YourNextLessonsCard(
                     uiState = uiState,
+                    onOpenSubtopic = onOpenLearnSubtopic,
+                    onBrowseAllLessons = onOpenLearnTab
+                )
+            }
+
+            // 1b. Compact 3-Tile Quick Shortcuts (2025 Official Paper · AI Teacher · Pathway)
+            item(key = "bhel_quick_shortcuts_row") {
+                QuickStudyShortcutsRow(
+                    paperQuestionCount = uiState.official2025PaperSummary.totalQuestions,
+                    masteredLessons = uiState.electricalPathway.masteredLessons,
+                    totalLessons = uiState.electricalPathway.totalLessons,
                     onOpenPreviousPaper = onOpenPreviousPaper,
-                    onOpenGoldModule1 = onOpenGoldModule1,
-                    onOpenPerformanceTab = onOpenPerformanceTab
-                )
-            }
-
-            // 1b. MY PERSONAL AI TEACHER & Topic Mastery Quick-Launch Card
-            item(key = "personal_ai_teacher_card") {
-                PersonalAiTeacherDashboardCard(
-                    overallMastery = uiState.overallMastery,
-                    weakConceptsCount = aiWeakConceptsCount,
                     onOpenAiTeacher = onOpenAiTeacher,
-                    onOpenAiTeacherAction = onOpenAiTeacherAction
-                )
-            }
-
-            // 1c. Beginner-to-BHEL 11-Topic Learning Pathway Card
-            item(key = "beginner_to_bhel_pathway_card") {
-                BeginnerToBhelPathwayDashboardCard(
-                    pathway = uiState.electricalPathway,
-                    onOpenPathway = onOpenLearningPathway,
-                    onStartRecommendedLesson = { subId, step ->
-                        onOpenAiTeacherAction(subId, step)
-                    }
+                    onOpenLearningPathway = onOpenLearningPathway
                 )
             }
 
@@ -443,6 +449,7 @@ fun DashboardScreen(
 @Composable
 private fun ExamCountdownHeroCard(
     uiState: BhelUiState,
+    nextLessonTitle: String? = null,
     onContinueLearning: () -> Unit
 ) {
     val ext = BhelTheme.extendedColors
@@ -557,14 +564,13 @@ private fun ExamCountdownHeroCard(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                val nextTopicTitle = uiState.continueTopic?.title ?: "Basic Electrical Engineering"
-                val nextTopicSub = uiState.continueTopic?.subject ?: "Electrical Engineering"
+                val nextTopicTitle = nextLessonTitle ?: uiState.continueTopic?.title ?: "Basic terminology and their concept"
 
                 Button(
                     onClick = onContinueLearning,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(54.dp)
                         .testTag("continue_learning_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -577,14 +583,14 @@ private fun ExamCountdownHeroCard(
                         horizontalAlignment = Alignment.Start
                     ) {
                         Text(
-                            text = stringResource(id = R.string.action_continue_learning),
+                            text = if (uiState.completedSubtopicsCount == 0) "Start Lesson 1 Now" else "Continue Next Lesson",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White
                         )
                         Text(
-                            text = "$nextTopicSub · $nextTopicTitle",
+                            text = nextTopicTitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.9f),
+                            color = Color.White.copy(alpha = 0.92f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1081,108 +1087,227 @@ private fun AddStudyBlockDialog(
 }
 
 @Composable
-private fun Bhel2027CommandCards(
+private fun YourNextLessonsCard(
     uiState: BhelUiState,
-    onOpenPreviousPaper: () -> Unit,
-    onOpenGoldModule1: () -> Unit,
-    onOpenPerformanceTab: () -> Unit
+    onOpenSubtopic: (String) -> Unit,
+    onBrowseAllLessons: () -> Unit
 ) {
     val ext = BhelTheme.extendedColors
-    val paperSummary = uiState.official2025PaperSummary
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BhelCard(
-            containerColor = ext.tealSurface.copy(alpha = 0.72f),
-            borderColor = ext.tealAccent.copy(alpha = 0.45f),
-            onClick = onOpenPreviousPaper,
-            modifier = Modifier.testTag("dashboard_official_2025_paper_card")
+    val orderedLessons = remember(uiState.syllabusTopics, uiState.subtopicsByTopicId) {
+        val eeTopics = uiState.syllabusTopics
+            .filter { it.subject == com.example.data.model.BhelSubjects.ELECTRICAL_ENGINEERING }
+            .sortedBy { it.topicNumber }
+        val flattened = eeTopics.flatMap { topic ->
+            uiState.subtopicsByTopicId[topic.id].orEmpty()
+                .sortedBy { it.sortOrder }
+                .mapIndexed { idx, sub -> Triple(topic, idx + 1, sub) }
+        }
+        val upcoming = flattened.filter { !it.third.isCompleted }
+        (if (upcoming.isNotEmpty()) upcoming else flattened).take(3)
+    }
+
+    BhelCard(
+        borderColor = ext.tealAccent.copy(alpha = 0.45f),
+        modifier = Modifier.testTag("dashboard_your_next_lessons_card")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MetricPillBadge(
-                    label = "OFFICIAL BENCHMARK · 11 APR 2025",
-                    containerColor = ext.tealAccent,
-                    contentColor = Color.White,
-                    icon = Icons.Filled.Verified
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Your Lessons (Start Here)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "${paperSummary.totalQuestions} Qs",
-                    fontFamily = MonoFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = ext.onTealSurface
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "2025 Shift 1 Paper Analyzer & Timed CBT",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = "100 Technical (${paperSummary.technicalNumericalCount} numerical) · 20 Reasoning · 10 GK · 20 English — searchable by topic, formula, and common traps.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Open Paper & Analysis →",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ext.tealAccent
-                )
-                Text(
-                    text = "Acc: ${uiState.analytics.overallAccuracyPercent?.let { "$it%" } ?: "—"} · ${uiState.revisionDueSubtopicsCount} due",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onOpenPerformanceTab)
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                    text = "Tap any lesson below to open full notes, diagrams & solved numericals",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
-        BhelCard(
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-            onClick = onOpenGoldModule1,
-            modifier = Modifier.testTag("dashboard_gold_module_1_card")
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            orderedLessons.forEachIndexed { idx, (topic, lessonNum, sub) ->
+                val isFirst = idx == 0
+                Surface(
+                    onClick = { onOpenSubtopic(sub.id) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isFirst) ext.tealSurface.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
+                    border = BorderStroke(
+                        width = if (isFirst) 1.2.dp else 1.dp,
+                        color = if (isFirst) ext.tealAccent else ext.cardBorder
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dashboard_direct_lesson_${sub.id}")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (isFirst) ext.tealAccent else MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${topic.topicNumber}.$lessonNum",
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = if (isFirst) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sub.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Module ${topic.topicNumber}: ${topic.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Open lesson",
+                            tint = if (isFirst) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedButton(
+            onClick = onBrowseAllLessons,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("dashboard_browse_all_lessons_button")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Icon(Icons.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("View All 11 Electrical Modules & Non-Tech Lessons")
+        }
+    }
+}
+
+@Composable
+private fun QuickStudyShortcutsRow(
+    paperQuestionCount: Int,
+    masteredLessons: Int,
+    totalLessons: Int,
+    onOpenPreviousPaper: () -> Unit,
+    onOpenAiTeacher: () -> Unit,
+    onOpenLearningPathway: () -> Unit
+) {
+    val ext = BhelTheme.extendedColors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ShortcutMiniTile(
+            icon = Icons.Filled.Verified,
+            title = "2025 Paper",
+            subtitle = "$paperQuestionCount Qs",
+            accent = ext.tealAccent,
+            onClick = onOpenPreviousPaper,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("dashboard_official_2025_paper_card")
+        )
+        ShortcutMiniTile(
+            icon = Icons.Filled.AutoAwesome,
+            title = "AI Teacher",
+            subtitle = "1-on-1 Tutor",
+            accent = MaterialTheme.colorScheme.primary,
+            onClick = onOpenAiTeacher,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("dashboard_shortcut_ai_teacher")
+        )
+        ShortcutMiniTile(
+            icon = Icons.Filled.Timeline,
+            title = "Pathway",
+            subtitle = "$masteredLessons/$totalLessons done",
+            accent = ext.warning,
+            onClick = onOpenLearningPathway,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("dashboard_shortcut_pathway")
+        )
+    }
+}
+
+@Composable
+private fun ShortcutMiniTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, BhelTheme.extendedColors.cardBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
             ) {
-                MetricPillBadge(
-                    label = "GOLD STANDARD MODULE 1",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    icon = Icons.Filled.Star
-                )
-                Text(
-                    text = "9 Lessons · 15-Part",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Basic Electrical Engineering (Beginner → Exam)",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = "Derivations, circuit diagrams, 3-tier solved numericals, concept-gate tests, and BHEL-level MCQs for all 9 official subtopics.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

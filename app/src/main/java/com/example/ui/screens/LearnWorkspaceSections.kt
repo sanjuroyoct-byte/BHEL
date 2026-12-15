@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.learning.EasyExamNotesRepository
 import com.example.data.learning.LearningContentEngine
 import com.example.data.model.BhelSubjects
 import com.example.data.model.SyllabusSubtopicEntity
@@ -113,6 +114,62 @@ fun FormulaBookSection(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                }
+            }
+        }
+
+        if (search.isBlank() && (selectedSubject == "All" || selectedSubject == BhelSubjects.ELECTRICAL_ENGINEERING)) {
+            item(key = "master_formula_sheet_daily") {
+                MasterFormulaSheetCard(rows = EasyExamNotesRepository.masterFormulaSheet)
+            }
+            item(key = "exam_day_strategy_and_plan") {
+                BhelCard(
+                    containerColor = ext.tealSurface.copy(alpha = 0.42f),
+                    borderColor = ext.tealAccent.copy(alpha = 0.32f)
+                ) {
+                    Text(
+                        text = "How to Study (30-Day Plan) & Exam Day Strategy",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    EasyExamNotesRepository.thirtyDayPlan.forEach { step ->
+                        Text(
+                            text = "• $step",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Priority Order (Highest Marks per Hour)",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = ext.tealAccent
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    EasyExamNotesRepository.topicPriorityGuide.forEach { tip ->
+                        Text(
+                            text = "• ${tip.lead}: ${tip.text}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Exam Day Tips",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = ext.tealAccent
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    EasyExamNotesRepository.examDayStrategy.forEach { tip ->
+                        Text(
+                            text = "• $tip",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
                     }
                 }
             }

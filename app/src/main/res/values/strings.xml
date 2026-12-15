@@ -2,7 +2,7 @@
     <string name="app_name">BHEL ST Prep</string>
     <string name="exam_title">BHEL ST 2027 Electrical</string>
     <string name="nav_home">Home</string>
-    <string name="nav_learn">Learn</string>
+    <string name="nav_learn">Lessons</string>
     <string name="nav_practice">Practice</string>
     <string name="nav_mock_test">Mock Tests</string>
     <string name="nav_performance">Performance</string>

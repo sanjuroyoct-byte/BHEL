@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.learning.ComparisonTable
 import com.example.data.learning.DiagramType
+import com.example.data.learning.EasyExamNotesRepository
 import com.example.data.learning.LearningContentEngine
 import com.example.data.learning.LessonMcq
 import com.example.data.learning.NumericalTier
@@ -115,6 +116,10 @@ fun SubtopicDetailPage(
     val lesson = remember(subtopic.id, topic.id) {
         LearningContentEngine.getLessonForSubtopic(subtopic, topic)
     }
+    val easyNoteSheet = remember(subtopic.id, topic.id) {
+        EasyExamNotesRepository.getEasyNoteForSubtopic(subtopic, topic)
+    }
+    var useEasyNotesMode by remember(subtopic.id) { mutableStateOf(easyNoteSheet != null) }
 
     val currentIdx = siblings.indexOfFirst { it.id == subtopic.id }
     val prevSibling = siblings.getOrNull(currentIdx - 1)
@@ -201,13 +206,31 @@ fun SubtopicDetailPage(
             // Title & Progress / Bookmark Controls Card
             item(key = "subtopic_control_card") {
                 BhelCard {
-                    if (lesson.isGoldStandard) {
+                    if (easyNoteSheet != null && useEasyNotesMode) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             MetricPillBadge(
-                                label = "15-PART GOLD STANDARD",
+                                label = "EASY EXAM NOTES",
+                                containerColor = ext.tealSurface,
+                                contentColor = ext.onTealSurface,
+                                icon = Icons.Filled.Verified
+                            )
+                            MetricPillBadge(
+                                label = "DIPLOMA MCQ STYLE",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    } else if (lesson.isGoldStandard) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MetricPillBadge(
+                                label = "15-PART DEEP STUDY",
                                 containerColor = ext.tealSurface,
                                 contentColor = ext.onTealSurface,
                                 icon = Icons.Filled.Verified
@@ -227,7 +250,9 @@ fun SubtopicDetailPage(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = if (lesson.isGoldStandard) {
+                        text = if (easyNoteSheet != null && useEasyNotesMode) {
+                            "Simple English • Formula + Unit + Exam Traps + Quick Check. Made for scoring marks fast."
+                        } else if (lesson.isGoldStandard) {
                             "Complete 15-Part BHEL ST Engineering Lesson · Prerequisites → Derivations → 3-Tier Numericals → Gated Tests."
                         } else {
                             "Structured Diploma-to-BHEL Lesson · Learn concepts step by step before attempting practice MCQs."
@@ -364,6 +389,61 @@ fun SubtopicDetailPage(
                 }
             }
 
+            if (easyNoteSheet != null) {
+                item(key = "lesson_study_mode_toggle") {
+                    LessonStudyModeToggle(
+                        useEasyNotesMode = useEasyNotesMode,
+                        onSelectMode = { useEasyNotesMode = it }
+                    )
+                }
+            }
+
+            if (easyNoteSheet != null && useEasyNotesMode) {
+                // DEFAULT EASY EXAM NOTES MODE (Simple English, Diploma level, MCQ-focused)
+                easyExamNotesItems(sheet = easyNoteSheet)
+
+                val quickPracticeMcqs = easyNoteSheet.practiceMcqs.ifEmpty {
+                    (lesson.conceptTestMcqs + bhelQuestions).distinctBy { it.id }.take(5)
+                }
+                if (quickPracticeMcqs.isNotEmpty()) {
+                    item(key = "easy_mode_practice_mcqs") {
+                        BhelCard {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Quiz,
+                                    contentDescription = null,
+                                    tint = ext.tealAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Practice MCQs (Instant Check)",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                quickPracticeMcqs.forEachIndexed { idx, mcq ->
+                                    InlineLessonMcqCard(
+                                        index = idx + 1,
+                                        mcq = mcq,
+                                        selectedIndex = selectedBhelAnswers[mcq.id],
+                                        onSelectOption = { optIdx -> selectedBhelAnswers[mcq.id] = optIdx },
+                                        onScheduleRevision = {
+                                            if (!subtopic.needsRevision) onToggleRevisionDue()
+                                        }
+                                    )
+                                    if (idx < quickPracticeMcqs.lastIndex) {
+                                        HorizontalDivider(color = ext.cardBorder)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             if (masterySnapshot != null) {
                 item(key = "subtopic_mastery_tracker") {
                     MasteryThreeGateChecklistCard(
@@ -999,6 +1079,7 @@ fun SubtopicDetailPage(
                         }
                     }
                 }
+            }
             }
 
             // Personal Notes Scratchpad

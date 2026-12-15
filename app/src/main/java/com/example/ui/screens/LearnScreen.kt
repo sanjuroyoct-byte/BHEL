@@ -27,14 +27,20 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
@@ -310,27 +316,35 @@ private fun LearnSubjectsOverviewContent(
     onOpenPathway: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    var statusFilter by remember { mutableStateOf("All") }
+    var expandedTopicIds by remember { mutableStateOf(setOf("ee_01_basic_ee")) }
+    val ext = BhelTheme.extendedColors
 
-    val matchingSubtopics = remember(uiState.allSubtopics, uiState.subtopicMasteryById, searchQuery, statusFilter) {
-        if (searchQuery.isBlank() && statusFilter == "All") {
+    val eeTopics = remember(uiState.syllabusTopics) {
+        uiState.syllabusTopics
+            .filter { it.subject == BhelSubjects.ELECTRICAL_ENGINEERING }
+            .sortedBy { it.topicNumber }
+    }
+    val nonTechSummaries = remember(uiState.subjectSummaries) {
+        uiState.subjectSummaries.filter { !it.isTechnical }
+    }
+    val nextLessonPair = remember(eeTopics, uiState.subtopicsByTopicId) {
+        eeTopics.firstNotNullOfOrNull { topic ->
+            val sub = uiState.subtopicsByTopicId[topic.id].orEmpty()
+                .sortedBy { it.sortOrder }
+                .firstOrNull { !it.isCompleted }
+            if (sub != null) topic to sub else null
+        } ?: eeTopics.firstOrNull()?.let { topic ->
+            uiState.subtopicsByTopicId[topic.id].orEmpty().firstOrNull()?.let { topic to it }
+        }
+    }
+
+    val matchingSubtopics = remember(uiState.allSubtopics, searchQuery) {
+        if (searchQuery.isBlank()) {
             emptyList()
         } else {
             uiState.allSubtopics.filter { sub ->
-                val masteryState = uiState.subtopicMasteryById[sub.id]?.state
-                val matchesStatus = when (statusFilter) {
-                    "Not Started" -> masteryState == MasteryState.NOT_STARTED
-                    "Learning" -> masteryState == MasteryState.LEARNING
-                    "Practising" -> masteryState == MasteryState.PRACTISING
-                    "Revision Due" -> masteryState == MasteryState.REVISION_DUE
-                    "Mastered" -> masteryState == MasteryState.MASTERED
-                    "Bookmarked" -> sub.isBookmarked
-                    else -> true
-                }
-                val matchesQuery = searchQuery.isBlank() ||
-                    sub.title.contains(searchQuery, ignoreCase = true) ||
+                sub.title.contains(searchQuery, ignoreCase = true) ||
                     sub.subject.contains(searchQuery, ignoreCase = true)
-                matchesStatus && matchesQuery
             }
         }
     }
@@ -340,104 +354,72 @@ private fun LearnSubjectsOverviewContent(
             .fillMaxSize()
             .widthIn(max = 680.dp),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item(key = "overall_syllabus_banner") {
-            SyllabusOverviewCard(uiState = uiState)
-        }
-
-        item(key = "learn_ai_teacher_banner") {
-            val ext = BhelTheme.extendedColors
-            Surface(
-                onClick = onOpenAiTeacher,
-                shape = RoundedCornerShape(16.dp),
-                color = ext.tealSurface.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, ext.tealAccent.copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("learn_open_ai_teacher_card")
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+        // 1. Calm 1-Tap "Open Your Next Lesson" Card right at the top
+        if (nextLessonPair != null) {
+            item(key = "learn_next_lesson_hero") {
+                val (topic, sub) = nextLessonPair
+                BhelCard(
+                    containerColor = ext.tealSurface.copy(alpha = 0.72f),
+                    borderColor = ext.tealAccent
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = ext.tealAccent,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MetricPillBadge(
+                            label = "UP NEXT · MODULE ${topic.topicNumber}",
+                            containerColor = ext.tealAccent,
+                            contentColor = androidx.compose.ui.graphics.Color.White
+                        )
                         Text(
-                            text = "MY PERSONAL AI TEACHER",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            text = "${uiState.completedSubtopicsCount}/${uiState.totalSubtopicsCount} done",
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
                             color = ext.onTealSurface
                         )
-                        Text(
-                            text = "Forgotten diploma basics? Learn 1 small step at a time with diagrams, formulas & adaptive quizzes.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Launch Personal AI Teacher",
-                        tint = ext.tealAccent
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = sub.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
+                    Text(
+                        text = topic.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            onSelectTopic(topic.id)
+                            onSelectSubtopic(sub.id)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ext.tealAccent),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("learn_open_next_lesson_button")
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Open Lesson Now")
+                    }
                 }
             }
         }
 
-        item(key = "learn_pathway_banner") {
-            val ext = BhelTheme.extendedColors
-            val pw = uiState.electricalPathway
-            Surface(
-                onClick = onOpenPathway,
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("learn_open_pathway_card")
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Timeline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "BEGINNER-TO-BHEL PATHWAY (11 TOPICS)",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "${pw.masteredLessons}/${pw.totalLessons} mastered · Prerequisite order, Beginner→Exam stages, formulas & numericals.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Open Beginner-to-BHEL Pathway",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-        }
-
+        // 2. Simple Search Bar
         item(key = "learn_search_field") {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search any lesson or subtopic (e.g., 8085, Traction, Venn)…") },
+                placeholder = { Text("Search any lesson (e.g., Ohm, Transformer, 8085)…") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -447,26 +429,11 @@ private fun LearnSubjectsOverviewContent(
             )
         }
 
-        item(key = "status_filter_row") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(
-                    listOf("All", "Not Started", "Learning", "Practising", "Revision Due", "Mastered", "Bookmarked")
-                ) { filter ->
-                    FilterChip(
-                        selected = statusFilter == filter,
-                        onClick = { statusFilter = filter },
-                        label = { Text(filter) },
-                        modifier = Modifier.testTag("learn_status_${filter.lowercase().replace(" ", "_")}")
-                    )
-                }
-            }
-        }
-
-        if (searchQuery.isNotBlank() || statusFilter != "All") {
+        if (searchQuery.isNotBlank()) {
             item(key = "filtered_subtopics_header") {
                 SectionHeader(
                     title = "Matching Lessons",
-                    subtitle = "${matchingSubtopics.size} syllabus items found · Tap to open beginner lesson"
+                    subtitle = "${matchingSubtopics.size} lessons found · Tap any lesson to open"
                 )
             }
 
@@ -489,14 +456,150 @@ private fun LearnSubjectsOverviewContent(
                 )
             }
         } else {
-            item(key = "four_subjects_header") {
+            // 3. All 11 Electrical Engineering Modules Directly Visible — Module 1 Expanded by Default!
+            item(key = "ee_11_modules_header") {
                 SectionHeader(
-                    title = "BHEL ST 2027 Official Syllabus",
-                    subtitle = "4 main subjects · Tap a subject to learn from basics with diagrams & solved examples"
+                    title = "Electrical Engineering — 11 Modules",
+                    subtitle = "Tap any module to expand its lessons, then tap a lesson to start studying"
                 )
             }
 
-            items(uiState.subjectSummaries, key = { it.subject }) { summary ->
+            items(eeTopics, key = { "module_${it.id}" }) { topic ->
+                val subs = uiState.subtopicsByTopicId[topic.id].orEmpty().sortedBy { it.sortOrder }
+                val doneCount = subs.count { it.isCompleted }
+                val isExpanded = topic.id in expandedTopicIds
+                val isGoldModule = topic.id == "ee_01_basic_ee"
+
+                BhelCard(
+                    borderColor = if (isExpanded) ext.tealAccent.copy(alpha = 0.55f) else ext.cardBorder,
+                    modifier = Modifier.testTag("learn_module_card_${topic.id}")
+                ) {
+                    Surface(
+                        onClick = {
+                            expandedTopicIds = if (isExpanded) {
+                                expandedTopicIds - topic.id
+                            } else {
+                                expandedTopicIds + topic.id
+                            }
+                        },
+                        color = androidx.compose.ui.graphics.Color.Transparent,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            MetricPillBadge(
+                                label = "M${topic.topicNumber}",
+                                containerColor = if (isGoldModule) ext.tealAccent else MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = if (isGoldModule) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = topic.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
+                                Text(
+                                    text = buildString {
+                                        append("$doneCount / ${subs.size} lessons done")
+                                        if (isGoldModule) append(" · 15-Part Gold Standard")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isGoldModule) ext.tealAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(
+                                imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                contentDescription = if (isExpanded) "Collapse lessons" else "Expand lessons",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (isExpanded && subs.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = ext.cardBorder)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            subs.forEachIndexed { idx, sub ->
+                                Surface(
+                                    onClick = {
+                                        onSelectTopic(topic.id)
+                                        onSelectSubtopic(sub.id)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (sub.isCompleted) {
+                                        ext.successSurface.copy(alpha = 0.5f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(1.dp, ext.cardBorder),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("learn_direct_lesson_${sub.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${topic.topicNumber}.${idx + 1}",
+                                            fontFamily = MonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = if (sub.isCompleted) ext.success else ext.tealAccent
+                                        )
+                                        Text(
+                                            text = sub.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (sub.isCompleted) {
+                                            Icon(
+                                                imageVector = Icons.Filled.CheckCircle,
+                                                contentDescription = "Completed",
+                                                tint = ext.success,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Open lesson",
+                                                tint = ext.tealAccent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Non-Technical Subjects (Reasoning, English, General Knowledge)
+            item(key = "non_tech_subjects_header") {
+                SectionHeader(
+                    title = "Non-Technical Subjects (50 Marks)",
+                    subtitle = "Reasoning (20) · English (20) · General Knowledge (10)"
+                )
+            }
+
+            items(nonTechSummaries, key = { it.subject }) { summary ->
                 MainSubjectCard(
                     summary = summary,
                     onClick = { onSelectSubject(summary.subject) }

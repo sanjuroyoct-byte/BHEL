@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.exam.ExamScoringEngine
+import com.example.data.learning.EasyExamNotesRepository
 import com.example.data.learning.LearningContentEngine
 import com.example.data.learning.NumericalTier
 import com.example.data.model.BhelSubjects
@@ -144,5 +145,56 @@ class BhelUpgradeVerificationTest {
         val customReport = ExamScoringEngine.evaluate(sampleQs, answers, positiveMark = 2.0f, negativeMark = 0.5f)
         assertEquals(3.5f, customReport.netScore, 0.001f)
         assertEquals(8.0f, customReport.maxScore, 0.001f)
+    }
+
+    @Test
+    fun easyExamNotes_coverAll11ElectricalModulesAndAllElectricalSubtopics() {
+        val topicsById = OfficialSyllabusSeed.officialTopics.associateBy { it.id }
+        val eeSubtopics = OfficialSyllabusSeed.officialSubtopics.filter {
+            it.subject == BhelSubjects.ELECTRICAL_ENGINEERING
+        }
+        assertTrue("Expected at least 100 Electrical subtopics", eeSubtopics.size >= 100)
+
+        eeSubtopics.forEach { sub ->
+            val topic = topicsById.getValue(sub.topicId)
+            val sheet = EasyExamNotesRepository.getEasyNoteForSubtopic(sub, topic)
+            assertTrue("Easy Exam Notes missing for ${sub.id}", sheet != null)
+            assertTrue("Easy Exam Notes sections empty for ${sub.id}", sheet!!.sections.isNotEmpty())
+            assertTrue("Easy Exam Notes examTraps empty for ${sub.id}", sheet.examTraps.isNotEmpty())
+        }
+
+        assertEquals(15, EasyExamNotesRepository.masterFormulaSheet.size)
+        assertTrue(EasyExamNotesRepository.examDayStrategy.size >= 5)
+        assertTrue(EasyExamNotesRepository.thirtyDayPlan.isNotEmpty())
+    }
+
+    @Test
+    fun stFilteredDcMachinesAndTransformers_coverAllSixChaptersWithTablesAndMcqs() {
+        val machinesTopic = OfficialSyllabusSeed.officialTopics.first { it.id == "ee_05_machines" }
+        val targetIds = listOf(
+            "ee_05_machines_sub_1",
+            "ee_05_machines_sub_2",
+            "ee_05_machines_sub_3",
+            "ee_05_machines_sub_4",
+            "ee_05_machines_sub_5",
+            "ee_05_machines_sub_6"
+        )
+        val subtopicsById = OfficialSyllabusSeed.officialSubtopics.associateBy { it.id }
+
+        targetIds.forEach { subId ->
+            val sub = subtopicsById.getValue(subId)
+            val sheet = EasyExamNotesRepository.getEasyNoteForSubtopic(sub, machinesTopic)
+            assertTrue("ST-filtered Easy Exam Notes missing for $subId", sheet != null)
+            assertTrue("Sections must be >= 3 for $subId", sheet!!.sections.size >= 3)
+            assertTrue("Comparison tables missing for $subId", sheet.tables.isNotEmpty())
+            assertTrue("Exam traps missing for $subId", sheet.examTraps.size >= 3)
+            assertTrue("Quick checks missing for $subId", sheet.quickChecks.size >= 3)
+            assertTrue("Curated practice MCQs missing for $subId", sheet.practiceMcqs.size >= 4)
+            sheet.practiceMcqs.forEach { mcq ->
+                assertEquals("MCQ ${mcq.id} must have 4 options", 4, mcq.options.size)
+                assertTrue("MCQ ${mcq.id} correctIndex out of bounds", mcq.correctIndex in mcq.options.indices)
+                assertTrue("MCQ ${mcq.id} explanation blank", mcq.explanation.isNotBlank())
+            }
+        }
     }
 }
