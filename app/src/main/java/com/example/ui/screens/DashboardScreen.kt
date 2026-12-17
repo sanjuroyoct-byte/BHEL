@@ -195,6 +195,49 @@ fun DashboardScreen(
                 )
             }
 
+            // 1c. Dedicated TESTS Column Shortcut (Topic Question Papers)
+            item(key = "dashboard_topic_tests_shortcut") {
+                val ext = BhelTheme.extendedColors
+                val paperCount = uiState.topicTestPapers.size
+                BhelCard(
+                    containerColor = ext.tealSurface.copy(alpha = 0.72f),
+                    borderColor = ext.tealAccent.copy(alpha = 0.55f),
+                    onClick = onOpenMockTestTab,
+                    modifier = Modifier.testTag("dashboard_topic_tests_shortcut_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TESTS · TOPIC QUESTION PAPERS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = ext.onTealSurface
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "DC Machines Papers 1 & 2 ($paperCount Papers · 30 MCQs each)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Editable timer · Answers revealed only after submit",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Open TESTS",
+                            tint = ext.tealAccent
+                        )
+                    }
+                }
+            }
+
             // Active Focus Timer Banner (when studying a block)
             if (focusTimer != null) {
                 item(key = "focus_timer") {

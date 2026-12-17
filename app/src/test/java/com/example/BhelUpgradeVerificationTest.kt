@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.exam.ExamScoringEngine
+import com.example.data.exam.TopicTestPapersRepository
 import com.example.data.learning.EasyExamNotesRepository
 import com.example.data.learning.LearningContentEngine
 import com.example.data.learning.NumericalTier
@@ -196,5 +197,46 @@ class BhelUpgradeVerificationTest {
                 assertTrue("MCQ ${mcq.id} explanation blank", mcq.explanation.isNotBlank())
             }
         }
+    }
+
+    @Test
+    fun dcMachinesTopicTests_containBoth30McqPapersWithValidKeysAndScoring() {
+        val papers = TopicTestPapersRepository.papers
+        assertEquals("Expected DC Machines Paper 1 and Paper 2", 2, papers.size)
+        assertEquals(60, TopicTestPapersRepository.allQuestions.size)
+        assertEquals(
+            "All 60 DC Machines test questions must have unique IDs",
+            60,
+            TopicTestPapersRepository.allQuestions.map { it.id }.toSet().size
+        )
+
+        papers.forEach { paper ->
+            assertEquals("dc_machines", paper.topicGroupId)
+            assertEquals(25, paper.defaultDurationMinutes)
+            assertEquals(30, paper.questions.size)
+            paper.questions.forEach { q ->
+                assertTrue("Question ${q.id} must not be blank", q.question.isNotBlank())
+                assertEquals("Question ${q.id} must have 4 options", 4, q.options.size)
+                assertTrue("Question ${q.id} correctIndex out of bounds", q.correctIndex in 0..3)
+                assertTrue("Question ${q.id} explanation must not be blank", q.explanation.isNotBlank())
+            }
+        }
+
+        val p1 = papers[0]
+        val sampleAnswers = mapOf(
+            p1.questions[0].id to p1.questions[0].correctIndex,
+            p1.questions[1].id to ((p1.questions[1].correctIndex + 1) % 4)
+        )
+        val report = ExamScoringEngine.evaluate(
+            questions = p1.questions,
+            answers = sampleAnswers,
+            positiveMark = 1.0f,
+            negativeMark = 0.25f
+        )
+        assertEquals(30, report.totalQuestions)
+        assertEquals(1, report.correctCount)
+        assertEquals(1, report.incorrectCount)
+        assertEquals(28, report.unansweredCount)
+        assertEquals(0.75f, report.netScore, 0.001f)
     }
 }

@@ -13,6 +13,8 @@ import com.example.data.cloud.NetworkMonitor
 import com.example.data.cloud.friendlyCloudErrorMessage
 import com.example.data.exam.ExamScoreReport
 import com.example.data.exam.ExamScoringEngine
+import com.example.data.exam.TopicTestPaper
+import com.example.data.exam.TopicTestPapersRepository
 import com.example.data.mastery.OverallMasterySummary
 import com.example.data.mastery.SubtopicMasterySnapshot
 import com.example.data.mastery.TopicMasteryEngine
@@ -177,7 +179,8 @@ data class BhelUiState(
     val todayQuestionsSolvedCount: Int = 0,
     val dailyAllocation: DailyAllocationBreakdown = StudyPlannerEngine.computeDailyAllocation(480),
     val official2025PaperSummary: OfficialPaperAnalysisSummary = OfficialPaper2025Repository.analysisSummary,
-    val allLookupQuestions: List<PracticeQuestion> = emptyList()
+    val allLookupQuestions: List<PracticeQuestion> = emptyList(),
+    val topicTestPapers: List<TopicTestPaper> = TopicTestPapersRepository.papers
 )
 
 private data class BaseLocalData(
@@ -738,7 +741,8 @@ class BhelPrepViewModel(
             todayQuestionsSolvedCount = todayQuestionsSolved,
             dailyAllocation = dailyAllocation,
             official2025PaperSummary = OfficialPaper2025Repository.analysisSummary,
-            allLookupQuestions = repository.allCombinedQuestionsForLookup
+            allLookupQuestions = repository.allCombinedQuestionsForLookup,
+            topicTestPapers = TopicTestPapersRepository.papers
         )
     }.stateIn(
         scope = viewModelScope,
@@ -746,7 +750,8 @@ class BhelPrepViewModel(
         initialValue = BhelUiState(
             allQuestions = repository.allQuestions,
             mockBlueprints = repository.mockBlueprints,
-            allLookupQuestions = repository.allCombinedQuestionsForLookup
+            allLookupQuestions = repository.allCombinedQuestionsForLookup,
+            topicTestPapers = TopicTestPapersRepository.papers
         )
     )
 
@@ -1316,6 +1321,47 @@ class BhelPrepViewModel(
             subjectsFilter = setOf(subject)
         )
         startMockTest(blueprint)
+    }
+
+    /**
+     * Launches a dedicated Topic Test Paper (e.g., DC Machines Paper 1 / Paper 2) in strict
+     * exam mode: exact paper order, answers strictly hidden until submission, and user-editable duration.
+     */
+    fun startTopicTestPaper(paperId: String, customDurationMinutes: Int? = null) {
+        val paper = TopicTestPapersRepository.getPaperById(paperId) ?: return
+        mockTimerJob?.cancel()
+        mockSubmissionGuard.resetSession()
+        _reviewingSavedMock.value = null
+        val prefs = uiState.value.preferences
+        val safeMinutes = (customDurationMinutes ?: paper.defaultDurationMinutes).coerceIn(1, 180)
+        val blueprint = MockTestBlueprint(
+            id = paper.id,
+            title = paper.title,
+            subtitle = paper.subtitle,
+            durationMinutes = safeMinutes,
+            questionCount = paper.questions.size,
+            positiveMark = prefs.positiveMark,
+            negativeMark = prefs.negativeMark,
+            topicIdFilter = paper.questions.firstOrNull()?.topicId,
+            category = MockTestCategory.TOPIC_TEST
+        )
+        val totalSec = safeMinutes * 60
+        _activeMock.value = ActiveMockSession(
+            attemptKey = "attempt_topic_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            blueprint = blueprint,
+            questions = paper.questions,
+            currentIndex = 0,
+            answers = emptyMap(),
+            markedForReview = emptySet(),
+            questionTimesSeconds = emptyMap(),
+            remainingSeconds = totalSec,
+            totalSeconds = totalSec,
+            isSubmitting = false,
+            isSubmitted = false,
+            lastResult = null,
+            scoreReport = null
+        )
+        runMockTicker()
     }
 
     fun updateExamConfiguration(

@@ -44,6 +44,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -53,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.exam.ExamScoringEngine
+import com.example.data.exam.TopicTestPapersRepository
 import com.example.data.model.BhelSubjects
 import com.example.data.model.MockTestBlueprint
 import com.example.data.model.MockTestCategory
@@ -79,6 +82,11 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.theme.BhelTheme
 import com.example.ui.theme.MonoFontFamily
 import java.util.Locale
+
+private enum class MockWorkspaceTab(val label: String) {
+    TESTS("TESTS (Topic Papers)"),
+    FULL_MOCKS("FULL MOCKS")
+}
 
 private enum class MockHubFilter(val label: String, val category: MockTestCategory?) {
     ALL("All Tests", null),
@@ -95,6 +103,7 @@ fun MockTestScreen(
     onStartMock: (MockTestBlueprint) -> Unit,
     onStartOfficial2025Mock: () -> Unit = {},
     onStartSectionalMock: (String) -> Unit = {},
+    onStartTopicTestPaper: (String, Int) -> Unit = { _, _ -> },
     onSelectAnswer: (String, Int) -> Unit,
     onClearAnswer: (String) -> Unit,
     onToggleReview: (String) -> Unit,
@@ -107,6 +116,8 @@ fun MockTestScreen(
     onOpenExamSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val customDurationsByPaperId = remember { mutableStateMapOf<String, Int>() }
+    var selectedWorkspaceTab by remember { mutableStateOf(MockWorkspaceTab.TESTS) }
     // 1. Active or freshly-submitted mock test session
     if (activeMock != null) {
         if (activeMock.isSubmitted && activeMock.lastResult != null) {
@@ -128,10 +139,14 @@ fun MockTestScreen(
                 isSavedHistoryReview = false,
                 onDone = onExitMock,
                 onRetake = {
-                    if (activeMock.blueprint.category == MockTestCategory.OFFICIAL_PYQ) {
-                        onStartOfficial2025Mock()
-                    } else {
-                        onStartMock(activeMock.blueprint)
+                    val topicPaper = TopicTestPapersRepository.getPaperById(activeMock.blueprint.id)
+                    when {
+                        topicPaper != null -> {
+                            val mins = customDurationsByPaperId[topicPaper.id] ?: activeMock.blueprint.durationMinutes
+                            onStartTopicTestPaper(topicPaper.id, mins)
+                        }
+                        activeMock.blueprint.category == MockTestCategory.OFFICIAL_PYQ -> onStartOfficial2025Mock()
+                        else -> onStartMock(activeMock.blueprint)
                     }
                 },
                 onOpenTopicLesson = onOpenTopicLesson,
@@ -180,6 +195,9 @@ fun MockTestScreen(
         val matchingBlueprint = remember(reviewingSavedMock.testId, uiState.mockBlueprints) {
             uiState.mockBlueprints.firstOrNull { it.id == reviewingSavedMock.testId }
         }
+        val matchingTopicPaper = remember(reviewingSavedMock.testId) {
+            TopicTestPapersRepository.getPaperById(reviewingSavedMock.testId)
+        }
         MockResultAndReviewView(
             result = reviewingSavedMock,
             questions = restoredQuestions,
@@ -189,6 +207,14 @@ fun MockTestScreen(
             isSavedHistoryReview = true,
             onDone = onCloseSavedReview,
             onRetake = when {
+                matchingTopicPaper != null -> {
+                    {
+                        val mins = customDurationsByPaperId[matchingTopicPaper.id]
+                            ?: matchingTopicPaper.defaultDurationMinutes
+                        onCloseSavedReview()
+                        onStartTopicTestPaper(matchingTopicPaper.id, mins)
+                    }
+                }
                 reviewingSavedMock.testId == "official_2025_shift1_150" -> {
                     {
                         onCloseSavedReview()
@@ -209,7 +235,7 @@ fun MockTestScreen(
         return
     }
 
-    // 3. Mock Test Hub
+    // 3. Dedicated TESTS Column vs FULL MOCKS Workspace
     val ext = BhelTheme.extendedColors
     var selectedFilter by remember { mutableStateOf(MockHubFilter.ALL) }
     val filteredBlueprints = remember(uiState.mockBlueprints, selectedFilter) {
@@ -217,17 +243,69 @@ fun MockTestScreen(
         if (cat == null) uiState.mockBlueprints else uiState.mockBlueprints.filter { it.category == cat }
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        LazyColumn(
+    Column(modifier = modifier.fillMaxSize()) {
+        Surface(color = MaterialTheme.colorScheme.surface) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MockWorkspaceTab.entries.forEach { tab ->
+                    val selected = selectedWorkspaceTab == tab
+                    Surface(
+                        onClick = { selectedWorkspaceTab = tab },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) ext.tealSurface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, if (selected) ext.tealAccent else ext.cardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("tests_column_tab_${tab.name.lowercase()}")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) ext.onTealSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalDivider(thickness = 1.dp, color = ext.cardBorder)
+
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
         ) {
+            if (selectedWorkspaceTab == MockWorkspaceTab.TESTS) {
+                TopicTestsTabContent(
+                    uiState = uiState,
+                    customDurationsByPaperId = customDurationsByPaperId,
+                    onUpdatePaperDuration = { paperId, newMins ->
+                        customDurationsByPaperId[paperId] = newMins
+                    },
+                    onStartTopicPaper = onStartTopicTestPaper,
+                    onOpenSavedReview = onOpenSavedReview
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 680.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
             item(key = "mock_banner") {
                 val prefs = uiState.preferences
                 BhelCard(
@@ -493,7 +571,9 @@ fun MockTestScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+                item { Spacer(modifier = Modifier.height(12.dp)) }
+                }
+            }
         }
     }
 }

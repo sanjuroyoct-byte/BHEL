@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.example.data.backup.BackupRestoreManager
 import com.example.data.backup.BhelBackupPayload
 import com.example.data.cloud.CloudFullSnapshot
+import com.example.data.exam.TopicTestPapersRepository
 import com.example.data.local.BhelDatabase
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.mastery.TopicMasteryEngine
@@ -66,7 +67,9 @@ class BhelRepository(
 
     val allQuestions: List<PracticeQuestion> = BhelSeedContent.questionBank
     val allCombinedQuestionsForLookup: List<PracticeQuestion> by lazy {
-        BhelSeedContent.questionBank + OfficialPaper2025Repository.practiceQuestionsForMock
+        BhelSeedContent.questionBank +
+            OfficialPaper2025Repository.practiceQuestionsForMock +
+            TopicTestPapersRepository.allQuestions
     }
     val mockBlueprints: List<MockTestBlueprint> = BhelSeedContent.mockTestBlueprints
 

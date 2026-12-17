@@ -142,7 +142,7 @@ private val TopLevelDestinations = listOf(
         labelRes = R.string.nav_mock_test,
         selectedIcon = Icons.Filled.Assignment,
         unselectedIcon = Icons.Outlined.Assignment,
-        topTitle = "Mock Tests"
+        topTitle = "TESTS"
     ),
     BhelNavDestination(
         route = BhelRoutes.PERFORMANCE,
@@ -693,6 +693,7 @@ fun BhelAppShell(
                             onStartMock = viewModel::startMockTest,
                             onStartOfficial2025Mock = viewModel::startOfficial2025PaperMock,
                             onStartSectionalMock = viewModel::startSectionalMock,
+                            onStartTopicTestPaper = viewModel::startTopicTestPaper,
                             onSelectAnswer = viewModel::selectMockAnswer,
                             onClearAnswer = viewModel::clearMockAnswer,
                             onToggleReview = viewModel::toggleMockReviewFlag,
