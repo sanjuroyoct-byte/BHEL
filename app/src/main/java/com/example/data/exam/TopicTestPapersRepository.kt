@@ -49,7 +49,7 @@ object TopicTestPapersRepository {
             topicGroupId = "transformers",
             topicGroupTitle = "Transformers",
             title = "Transformers — Practice Paper 1 (30 MCQs)",
-            subtitle = "EMF Equation, Core/CRGO Steel, OC/SC Tests, Voltage Regulation, All-Day & Maximum Efficiency, Polarity & Sumpner's Test",
+            subtitle = "Core Principles, EMF Equation, Losses, OC/SC Tests, Efficiency & Voltage Regulation (Sprint Practice Series)",
             defaultDurationMinutes = DEFAULT_30_MCQ_DURATION_MINUTES,
             recommendedTimeNote = DEFAULT_NOTE,
             questions = TopicTestTransformersPapers.paper1Questions
@@ -59,7 +59,7 @@ object TopicTestPapersRepository {
             topicGroupId = "transformers",
             topicGroupTitle = "Transformers",
             title = "Transformers — Practice Paper 2 (30 MCQs)",
-            subtitle = "3-Phase Vector Groups (Dyn11/Yd1), Open-Delta (V-V), Scott Connection, Auto-Transformer Copper Saving, Buchholz Relay, Silica Gel & Cooling",
+            subtitle = "Auto-Transformers, 3-Phase & V–V, Parallel Operation, All-Day Efficiency, Sumpner’s Test, Cooling & Tap Changers",
             defaultDurationMinutes = DEFAULT_30_MCQ_DURATION_MINUTES,
             recommendedTimeNote = DEFAULT_NOTE,
             questions = TopicTestTransformersPapers.paper2Questions
