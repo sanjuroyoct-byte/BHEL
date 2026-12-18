@@ -1547,6 +1547,10 @@ class BhelRepository(
         return mergedCount
     }
 
+    suspend fun toggleSprintItemCompleted(sprintId: String): Boolean {
+        return prefsRepo.toggleSprintItemCompleted(sprintId)
+    }
+
     suspend fun resetAllUserProgress(todayEpochDay: Long) {
         studyBlockDao.resetAllCompletions()
         syllabusDao.resetAllProgress()

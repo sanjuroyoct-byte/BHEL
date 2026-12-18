@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserPreferences
@@ -33,6 +34,7 @@ class UserPreferencesRepository(private val context: Context) {
         val NEGATIVE_MARK = floatPreferencesKey("negative_mark")
         val DAILY_QUESTION_TARGET = intPreferencesKey("daily_question_target")
         val EXAM_NOTIFICATION_LABEL = stringPreferencesKey("exam_notification_label")
+        val COMPLETED_SPRINT_IDS = stringSetPreferencesKey("completed_sprint_ids")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.bhelPrefsDataStore.data.map { prefs ->
@@ -48,7 +50,8 @@ class UserPreferencesRepository(private val context: Context) {
             positiveMark = prefs[Keys.POSITIVE_MARK] ?: 1.0f,
             negativeMark = prefs[Keys.NEGATIVE_MARK] ?: 0.25f,
             dailyQuestionTarget = prefs[Keys.DAILY_QUESTION_TARGET] ?: 40,
-            examNotificationLabel = prefs[Keys.EXAM_NOTIFICATION_LABEL] ?: "BHEL Advt. 03/2026 · ST Electrical 2027"
+            examNotificationLabel = prefs[Keys.EXAM_NOTIFICATION_LABEL] ?: "BHEL Advt. 03/2026 · ST Electrical 2027",
+            completedSprintIds = prefs[Keys.COMPLETED_SPRINT_IDS] ?: emptySet()
         )
     }
 
@@ -95,6 +98,22 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun toggleSprintItemCompleted(sprintId: String): Boolean {
+        var nowCompleted = false
+        context.bhelPrefsDataStore.edit { prefs ->
+            val current = prefs[Keys.COMPLETED_SPRINT_IDS].orEmpty().toMutableSet()
+            nowCompleted = if (sprintId in current) {
+                current.remove(sprintId)
+                false
+            } else {
+                current.add(sprintId)
+                true
+            }
+            prefs[Keys.COMPLETED_SPRINT_IDS] = current
+        }
+        return nowCompleted
+    }
+
     suspend fun restorePreferences(prefs: UserPreferences) {
         context.bhelPrefsDataStore.edit {
             it[Keys.THEME_MODE] = prefs.themeMode.key
@@ -106,6 +125,7 @@ class UserPreferencesRepository(private val context: Context) {
             it[Keys.POSITIVE_MARK] = prefs.positiveMark.coerceIn(0.5f, 4.0f)
             it[Keys.NEGATIVE_MARK] = prefs.negativeMark.coerceIn(0.0f, 2.0f)
             it[Keys.DAILY_QUESTION_TARGET] = prefs.dailyQuestionTarget.coerceIn(10, 200)
+            it[Keys.COMPLETED_SPRINT_IDS] = prefs.completedSprintIds
             if (prefs.plannerStartEpochDay > 0L) {
                 it[Keys.PLANNER_START_EPOCH_DAY] = prefs.plannerStartEpochDay
             }

@@ -73,6 +73,8 @@ fun TopicTestsTabContent(
     onUpdatePaperDuration: (String, Int) -> Unit,
     onStartTopicPaper: (String, Int) -> Unit,
     onOpenSavedReview: (MockTestResultEntity) -> Unit,
+    selectedGroupId: String = "ALL",
+    onSelectGroupId: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = BhelTheme.extendedColors
@@ -80,7 +82,6 @@ fun TopicTestsTabContent(
     val topicGroups = remember(papers) {
         papers.map { it.topicGroupId to it.topicGroupTitle }.distinct()
     }
-    var selectedGroupId by remember { mutableStateOf("ALL") }
     var editingTimeForPaper by remember { mutableStateOf<TopicTestPaper?>(null) }
 
     val visiblePapers = remember(papers, selectedGroupId) {
@@ -173,7 +174,7 @@ fun TopicTestsTabContent(
                 item {
                     FilterChip(
                         selected = selectedGroupId == "ALL",
-                        onClick = { selectedGroupId = "ALL" },
+                        onClick = { onSelectGroupId("ALL") },
                         label = { Text("All Topics (${papers.size})") },
                         modifier = Modifier.testTag("tests_topic_filter_all")
                     )
@@ -182,7 +183,7 @@ fun TopicTestsTabContent(
                     val count = papers.count { it.topicGroupId == groupId }
                     FilterChip(
                         selected = selectedGroupId == groupId,
-                        onClick = { selectedGroupId = groupId },
+                        onClick = { onSelectGroupId(groupId) },
                         label = { Text("$groupTitle ($count)") },
                         modifier = Modifier.testTag("tests_topic_filter_$groupId")
                     )
@@ -193,11 +194,11 @@ fun TopicTestsTabContent(
         item(key = "topic_papers_header") {
             SectionHeader(
                 title = if (selectedGroupId == "ALL") {
-                    "DC Machines — Uploaded Question Papers"
+                    "All ${topicGroups.size} Topics · ${papers.size} Practice Papers"
                 } else {
                     topicGroups.firstOrNull { it.first == selectedGroupId }?.second ?: "Topic Papers"
                 },
-                subtitle = "25 min recommended per 30 MCQs · Tap Edit Time to set your own limit"
+                subtitle = "2 papers × 30 MCQs per topic · 25 min default (tap Edit Time to adjust)"
             )
         }
 
@@ -225,13 +226,13 @@ fun TopicTestsTabContent(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = "More Topics Coming Next",
+                        text = "Sprint Strategy: 2 Papers × 30 MCQs per Topic",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Send your remaining topic question papers (Transformers, Synchronous & Induction Machines, Measurements, Power Systems, Power Electronics, etc.) in upcoming messages — each will appear neatly under its own topic here in TESTS.",
+                        text = "All 10 technical topic groups are ready with Paper 1 & Paper 2 (600 MCQs total). Skip blind guesses (-0.25 penalty), aim for 85%+ accuracy, and review missed questions right after submitting.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -264,7 +265,7 @@ fun TopicTestsTabContent(
                             modifier = Modifier.size(26.dp)
                         )
                         Text(
-                            text = "No submitted DC Machines papers yet. Start Paper 1 or Paper 2 above — full answer key & explanations appear once you submit.",
+                            text = "No submitted topic papers yet. Start Paper 1 or Paper 2 on any topic above — full answer key & explanations reveal right after you submit.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

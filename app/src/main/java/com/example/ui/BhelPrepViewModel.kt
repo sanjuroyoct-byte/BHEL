@@ -258,6 +258,9 @@ class BhelPrepViewModel(
     private val _practiceWeakOnly = MutableStateFlow(false)
     val practiceWeakOnly: StateFlow<Boolean> = _practiceWeakOnly.asStateFlow()
 
+    private val _selectedTopicGroupForTests = MutableStateFlow("ALL")
+    val selectedTopicGroupForTests: StateFlow<String> = _selectedTopicGroupForTests.asStateFlow()
+
     private val _focusTimer = MutableStateFlow<ActiveFocusTimer?>(null)
     val focusTimer: StateFlow<ActiveFocusTimer?> = _focusTimer.asStateFlow()
     private var focusTimerJob: Job? = null
@@ -758,6 +761,17 @@ class BhelPrepViewModel(
     // Home & Personalised Study Planner Actions
     fun setHomeWorkspaceTab(tab: HomeWorkspaceTab) {
         _activeHomeTab.value = tab
+    }
+
+    fun setSelectedTopicGroupForTests(groupId: String) {
+        _selectedTopicGroupForTests.value = groupId
+    }
+
+    fun toggleSprintItemCompleted(sprintId: String) {
+        viewModelScope.launch {
+            repository.toggleSprintItemCompleted(sprintId)
+            markLocalChangeForCloudSync()
+        }
     }
 
     fun selectPlannerDay(dayNumber: Int) {

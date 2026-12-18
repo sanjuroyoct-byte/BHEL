@@ -114,10 +114,17 @@ fun MockTestScreen(
     onCloseSavedReview: () -> Unit,
     onOpenTopicLesson: (String) -> Unit = {},
     onOpenExamSettings: () -> Unit = {},
+    selectedTopicGroupId: String = "ALL",
+    onSelectTopicGroupId: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val customDurationsByPaperId = remember { mutableStateMapOf<String, Int>() }
     var selectedWorkspaceTab by remember { mutableStateOf(MockWorkspaceTab.TESTS) }
+    LaunchedEffect(selectedTopicGroupId) {
+        if (selectedTopicGroupId != "ALL") {
+            selectedWorkspaceTab = MockWorkspaceTab.TESTS
+        }
+    }
     // 1. Active or freshly-submitted mock test session
     if (activeMock != null) {
         if (activeMock.isSubmitted && activeMock.lastResult != null) {
@@ -296,7 +303,9 @@ fun MockTestScreen(
                         customDurationsByPaperId[paperId] = newMins
                     },
                     onStartTopicPaper = onStartTopicTestPaper,
-                    onOpenSavedReview = onOpenSavedReview
+                    onOpenSavedReview = onOpenSavedReview,
+                    selectedGroupId = selectedTopicGroupId,
+                    onSelectGroupId = onSelectTopicGroupId
                 )
             } else {
                 LazyColumn(

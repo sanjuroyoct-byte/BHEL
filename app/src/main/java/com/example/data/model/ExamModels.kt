@@ -292,7 +292,8 @@ data class UserPreferences(
     val positiveMark: Float = 1.0f,
     val negativeMark: Float = 0.25f,
     val dailyQuestionTarget: Int = 40,
-    val examNotificationLabel: String = "BHEL Advt. 03/2026 · ST Electrical 2027"
+    val examNotificationLabel: String = "BHEL Advt. 03/2026 · ST Electrical 2027",
+    val completedSprintIds: Set<String> = emptySet()
 )
 
 data class SubjectProgressSummary(

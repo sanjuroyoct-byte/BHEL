@@ -173,6 +173,7 @@ fun BhelAppShell(
     val selectedLearnSubtopicId by viewModel.selectedSubtopicForLearn.collectAsStateWithLifecycle()
     val practiceSubject by viewModel.practiceFilterSubject.collectAsStateWithLifecycle()
     val practiceWeakOnly by viewModel.practiceWeakOnly.collectAsStateWithLifecycle()
+    val selectedTopicGroupForTests by viewModel.selectedTopicGroupForTests.collectAsStateWithLifecycle()
     val activeMock by viewModel.activeMock.collectAsStateWithLifecycle()
     val reviewingSavedMock by viewModel.reviewingSavedMock.collectAsStateWithLifecycle()
     val activeMistakeRetest by viewModel.activeMistakeRetest.collectAsStateWithLifecycle()
@@ -555,6 +556,11 @@ fun BhelAppShell(
                                         onOpenPerformanceTab = {
                                             navigateToTab(BhelRoutes.PERFORMANCE)
                                         },
+                                        onToggleSprintItem = viewModel::toggleSprintItemCompleted,
+                                        onOpenTopicTestsGroup = { groupId ->
+                                            viewModel.setSelectedTopicGroupForTests(groupId)
+                                            navigateToTab(BhelRoutes.MOCK_TEST)
+                                        },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -712,7 +718,9 @@ fun BhelAppShell(
                                 navController.navigate(BhelRoutes.PROFILE) {
                                     launchSingleTop = true
                                 }
-                            }
+                            },
+                            selectedTopicGroupId = selectedTopicGroupForTests,
+                            onSelectTopicGroupId = viewModel::setSelectedTopicGroupForTests
                         )
                     }
 
@@ -890,8 +898,8 @@ private fun HomeWorkspaceToggleBar(
                     HomeWorkspaceTab.ANALYTICS -> Icons.Filled.Analytics
                 }
                 val baseLabel = when (tab) {
-                    HomeWorkspaceTab.DASHBOARD -> "Dashboard"
-                    HomeWorkspaceTab.PLANNER -> "8h Planner"
+                    HomeWorkspaceTab.DASHBOARD -> "40-Day Sprint"
+                    HomeWorkspaceTab.PLANNER -> "Daily Planner"
                     HomeWorkspaceTab.ANALYTICS -> "Analytics"
                 }
                 val suffix = when (tab) {

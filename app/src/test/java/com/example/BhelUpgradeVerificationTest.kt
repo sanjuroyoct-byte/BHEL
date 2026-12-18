@@ -6,6 +6,7 @@ import com.example.data.learning.EasyExamNotesRepository
 import com.example.data.learning.LearningContentEngine
 import com.example.data.learning.NumericalTier
 import com.example.data.model.BhelSubjects
+import com.example.data.planner.SprintScheduleRepository
 import com.example.data.planner.StudyPlannerEngine
 import com.example.data.previouspaper.OfficialPaper2025Repository
 import com.example.data.previouspaper.OfficialPaperSection
@@ -200,18 +201,23 @@ class BhelUpgradeVerificationTest {
     }
 
     @Test
-    fun dcMachinesTopicTests_containBoth30McqPapersWithValidKeysAndScoring() {
+    fun allTenTopicTests_containTwo30McqPapersEachWithValidKeysAndScoring() {
         val papers = TopicTestPapersRepository.papers
-        assertEquals("Expected DC Machines Paper 1 and Paper 2", 2, papers.size)
-        assertEquals(60, TopicTestPapersRepository.allQuestions.size)
+        assertEquals("Expected 20 papers (10 topics × 2 papers)", 20, papers.size)
+        assertEquals(600, TopicTestPapersRepository.allQuestions.size)
         assertEquals(
-            "All 60 DC Machines test questions must have unique IDs",
-            60,
+            "All 600 topic test questions must have unique IDs",
+            600,
             TopicTestPapersRepository.allQuestions.map { it.id }.toSet().size
         )
 
+        val groups = papers.groupBy { it.topicGroupId }
+        assertEquals("Expected 10 distinct topic groups", 10, groups.size)
+        groups.forEach { (groupId, groupPapers) ->
+            assertEquals("Topic group $groupId must have exactly 2 papers", 2, groupPapers.size)
+        }
+
         papers.forEach { paper ->
-            assertEquals("dc_machines", paper.topicGroupId)
             assertEquals(25, paper.defaultDurationMinutes)
             assertEquals(30, paper.questions.size)
             paper.questions.forEach { q ->
@@ -238,5 +244,31 @@ class BhelUpgradeVerificationTest {
         assertEquals(1, report.incorrectCount)
         assertEquals(28, report.unansweredCount)
         assertEquals(0.75f, report.netScore, 0.001f)
+    }
+
+    @Test
+    fun fortyDaySprintSchedule_containsAll11RowsAndValidSyllabusAndTestLinks() {
+        val rows = SprintScheduleRepository.scheduleRows
+        assertEquals("40-Day Sprint Plan must contain all 11 rows", 11, rows.size)
+        assertEquals(11, rows.map { it.id }.toSet().size)
+        assertEquals("Dec 18 – Dec 19", rows.first().dateRange)
+        assertEquals("Jan 16 – Jan 27", rows.last().dateRange)
+
+        val validTopicIds = OfficialSyllabusSeed.officialTopics.map { it.id }.toSet()
+        val validSubtopicIds = OfficialSyllabusSeed.officialSubtopics.map { it.id }.toSet()
+        val validTestGroups = TopicTestPapersRepository.papers.map { it.topicGroupId }.toSet()
+
+        rows.forEach { row ->
+            assertTrue("Row ${row.id} invalid topicId ${row.linkedTopicId}", row.linkedTopicId in validTopicIds)
+            row.linkedSubtopicId?.let { subId ->
+                assertTrue("Row ${row.id} invalid subtopicId $subId", subId in validSubtopicIds)
+            }
+            row.linkedTestGroupId?.let { groupId ->
+                assertTrue("Row ${row.id} invalid testGroupId $groupId", groupId in validTestGroups)
+            }
+        }
+
+        assertEquals(6, SprintScheduleRepository.weightageSnapshot.size)
+        assertEquals(4, SprintScheduleRepository.dailyExecutionRules.size)
     }
 }
